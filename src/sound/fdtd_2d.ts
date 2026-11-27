@@ -9,7 +9,6 @@ export class FDTD_2D extends FDTD {
     private dimx: number;
     private dimy: number;
 
-    private padding: number;
     private micpos: Vec2 = vec2.create(10, 10);  // initialize default if not touched
 
     // CPU for sound sources (position, pressure and time, populated in inject_sound_at)
