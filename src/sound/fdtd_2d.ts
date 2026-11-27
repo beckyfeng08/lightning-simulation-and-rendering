@@ -62,7 +62,7 @@ export class FDTD_2D extends FDTD {
         this.dimy = resy;
         this.padding = padding;
         this.maxsources = maxsrcs;
-        this.solid = new Float32Array(resx * resy); // set to 0 for now
+        this.solid = new Float32Array(resx * resy * 2); // set to 0 for now
 
         // this.audiohandler = new AudioHandler(this.dt, numiters);
 
@@ -115,7 +115,7 @@ export class FDTD_2D extends FDTD {
             this.dev_solids,
             0,
             this.solid // TODO: cpu buffer, need to populate
-        )
+        );
 
         this.dev_step = device.createBuffer({
             label: "dev step",
@@ -378,42 +378,45 @@ export class FDTD_2D extends FDTD {
         this.numsources = 0;
     }
 
-    override set_solid(micPos: Vec3, lightningPos: Vec3, landHeightData: Float32Array): void {
-        var micToLightningDirXZ = vec3.normalize(vec3.subtract(vec3.create(lightningPos[0], 0.0, lightningPos[2]), vec3.create(micPos[0], 0.0, micPos[2])));
-        var micToLightningDirY = vec3.normalize(vec3.subtract(vec3.create( 0.0, lightningPos[1], 0.0), vec3.create(0.0, micPos[1], 0.0)));
-        const distanceXZ = vec2.dist(vec2.create(micPos[0], micPos[2]), vec2.create(lightningPos[0], lightningPos[2]));
-        const distanceY = Math.abs(lightningPos[1] - micPos[1]);
 
-        const cellWidth = distanceXZ / this.dimx;
-        const cellHeight = distanceY / this.dimy;
-        const cellSize = this.dx;  // cells are squares so final cell width and height are equal to cellSize
+    override set_solid(micPos: Vec3, lightningPos: Vec3, landHeightData: Float32Array, admittance: number = 0.0): void {
+    var micToLightningDirXZ = vec3.normalize(vec3.subtract(vec3.create(lightningPos[0], 0.0, lightningPos[2]), vec3.create(micPos[0], 0.0, micPos[2])));
 
-        // fill solids
-        var mask = new Float32Array(this.dimx * this.dimy);
-        var midpointPos = vec3.mulScalar(vec3.add(micPos, lightningPos), 0.5);  // midpoint between lightning and camera
-        // set currentPos to 0,0 index position of grid centered on midpoint (bottom left corner)
-        var currentPos = vec3.subtract(midpointPos, vec3.mulScalar(micToLightningDirY, cellSize*this.dimy*0.5));    // subtract half of y grid width
-        currentPos = vec3.subtract(currentPos, vec3.mulScalar(micToLightningDirXZ, cellSize*this.dimx*0.5));        // subtract half of x grid width
+    if (vec3.length(micToLightningDirXZ) < 1e-6) { micToLightningDirXZ = vec3.create(1.0, 0.0, 0.0); }  // mic directly below/above lightning, avoid a zero direction
+    var micToLightningDirY = vec3.create(0.0, 1.0, 0.0);
 
-        // variables for converting xz of currentPos to landTextureArray index
-        const landbufferRowLength = Math.floor(Math.sqrt(landHeightData.length)); 
-        const originIndex = Math.floor(landbufferRowLength * 0.5)*landbufferRowLength + Math.floor(landbufferRowLength * 0.5);
-        const landbufferCellSize = 0.1;     //this is arbitrarily set currently TODO: set based on land buffer size
+    const distanceXZ = vec2.dist(vec2.create(micPos[0], micPos[2]), vec2.create(lightningPos[0], lightningPos[2]));
+    const distanceY = Math.abs(lightningPos[1] - micPos[1]);
 
-        var oneCounter = 0;
-        for(var y = 0; y < this.dimy; y++) {
-            for(var x = 0; x < this.dimx; x++) {
-                const currIndex = y * this.dimx + x;
+    const cellWidth = distanceXZ / this.dimx;
+    const cellHeight = distanceY / this.dimy;
+    const cellSize = this.dx;  // cells are squares so final cell width and height are equal to cellSize
 
-                // set padding rows and cols to 0
-                if(y < this.padding || this.dimy - y < this.padding || 
-                   x < this.padding || this.dimx - x < this.padding ) {
-                    mask[currIndex] = 0.0;
-                }
-                else {
-                    // convert xz of currentPos to landTextureArray index
+    // fill solids
+    var mask = new Float32Array(this.dimx * this.dimy);
+    var midpointPos = vec3.mulScalar(vec3.add(micPos, lightningPos), 0.5);  // midpoint between lightning and camera
+    // set currentPos to 0,0 index position of grid centered on midpoint (bottom left corner)
+    var currentPos = vec3.subtract(midpointPos, vec3.mulScalar(micToLightningDirY, cellSize*this.dimy*0.5));    // subtract half of y grid width
+    currentPos = vec3.subtract(currentPos, vec3.mulScalar(micToLightningDirXZ, cellSize*this.dimx*0.5));        // subtract half of x grid width
+
+    // variables for converting xz of currentPos to landTextureArray index
+    const landbufferRowLength = Math.floor(Math.sqrt(landHeightData.length)); 
+      const originIndex = Math.floor(landbufferRowLength * 0.5)*landbufferRowLength + Math.floor(landbufferRowLength * 0.5);
+    const landbufferCellSize = 0.1;     //this is arbitrarily set currently TODO: set based on land buffer size
+
+    var oneCounter = 0;
+    for(var y = 0; y < this.dimy; y++) {
+        for(var x = 0; x < this.dimx; x++) {
+            const currIndex = y * this.dimx + x;
+
+            // set padding rows and cols to 0
+            if(y < this.padding || this.dimy - y <= this.padding ||
+               x < this.padding || this.dimx - x <= this.padding ) {
+                mask[currIndex] = 0.0;
+            }
+            else {
+                // convert xz of currentPos to landTextureArray index
                     var currPosToIndex = Math.floor((currentPos[0]/landbufferCellSize) + (currentPos[2]/landbufferCellSize)*landbufferRowLength + originIndex);
-
                     if (currPosToIndex >= 0 && currPosToIndex < landHeightData.length && landHeightData[currPosToIndex] >= currentPos[1]) {
                         mask[currIndex] = 1.0;
                         oneCounter++
@@ -421,16 +424,37 @@ export class FDTD_2D extends FDTD {
                     else {
                         mask[currIndex] = 0.0;
                     }
-                }
-                currentPos = vec3.add(currentPos, vec3.mulScalar(micToLightningDirXZ,cellSize));
+
             }
-            currentPos = vec3.add(currentPos, vec3.mulScalar(micToLightningDirY,cellSize));
+            currentPos = vec3.add(currentPos, vec3.mulScalar(micToLightningDirXZ,cellSize));
         }
+        // FIX: return to the start of the row in xz before stepping up. Without this, x kept
+        // advancing across rows, so row y sampled world positions y * dimx cells too far along.
+        currentPos = vec3.subtract(currentPos, vec3.mulScalar(micToLightningDirXZ, cellSize * this.dimx));
+        currentPos = vec3.add(currentPos, vec3.mulScalar(micToLightningDirY,cellSize));
+    }
 
-        if (mask.length !== this.solid.length) throw new Error("set_solid: wrong mask size");
+    // debug output, where the mic and the lightning land in this grid
+    console.log("solid cells:", oneCounter, "/", mask.length,
+        "| mic cell:", this.dimx * 0.5 - distanceXZ / (2 * cellSize), this.dimy * 0.5 + (micPos[1] - midpointPos[1]) / cellSize,
+        "| source cell:", this.dimx * 0.5 + distanceXZ / (2 * cellSize), this.dimy * 0.5 + (lightningPos[1] - midpointPos[1]) / cellSize);
 
-        this.solid.set(mask);
-        device.queue.writeBuffer(this.dev_solids, 0, this.solid);
+    if (mask.length * 2 !== this.solid.length) throw new Error("set_solid: wrong mask size");
+
+    for (let i = 0; i < mask.length; i++) {
+        this.solid[2 * i] = mask[i];  // solid flag
+        this.solid[2 * i + 1] = mask[i] > 0.5 ? admittance : 0.0; // add Y information here (ground sound reflection info)
+    }
+
+    device.queue.writeBuffer(this.dev_solids, 0, this.solid);
+    }
+
+    define_2D_slice(micPos: Vec3, sourcePos: Vec3) {
+        // for a 2D grid in a 3D scene, the camera/mic and the sound source determines how we must slice the scene from 3D.
+        // TODO: we may need to revise this function to take in thundersound classes?
+        // potentially called from the constructor??
+        // maybe this function also calls set_solid??
+
     }
 
     public set_mic_at(x:number, y:number)
