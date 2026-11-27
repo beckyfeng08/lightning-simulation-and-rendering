@@ -115,7 +115,6 @@ export class soundRenderer extends renderer.Renderer {
 
         this.fdtd.clear_sounds(); // clear before simulating
 
-        const Y = FDTD.admittanceFromR(0);
 
         this.fdtd.set_solid( vec3.create(0.0,50.0,50.0), vec3.create(0.0,50.0,0.0), this.land.landTextureArray, Y);   // currently hard coding lightning to (0, 10, 0)
 

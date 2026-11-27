@@ -53,7 +53,7 @@ export abstract class FDTD {
 
     public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
 
-    public abstract set_solid(micPos: Vec3, lightningPos: Vec3, landHeightData: Float32Array, admittance: number): void; // TODO: admittance at some poitn should be a property of the land. it describes hwo hard/reflective the sound is
+    public abstract populate_solid_buffer(mask: Float32Array, admittance: number): void;
 
     public abstract clear_sounds(): void;
 

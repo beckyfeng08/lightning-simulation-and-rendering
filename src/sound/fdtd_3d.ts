@@ -396,7 +396,7 @@ export class FDTD_3D extends FDTD {
         this.numsources = 0;
     }
 
-    override set_solid(micPos: Vec3, lightningPos: Vec3, landHeightData: Float32Array, admittance: number = 0.0): void {
+    override populate_solid_buffer(mask: Float32Array, admittance: number = 0.0): void {
         // if (mask.length !== this.solid.length) throw new Error("set_solid: wrong mask size");
 
         // this.solid.set(mask);
