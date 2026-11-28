@@ -8,9 +8,10 @@ import { vec3 } from 'wgpu-matrix';
 export class sound2Renderer extends renderer.Renderer {
 
     params = {
+        ground_reflection: 0.5,
         camera_position: {x: 0, y: 50, z: 0}, 
         sound_source_position:  {x: 0, y: 50, z: 0}, 
-        number_of_iterations: 1024 
+        number_of_iterations: 1024,
     };
 
     solver: ThunderSoundSolver2D;
@@ -19,13 +20,14 @@ export class sound2Renderer extends renderer.Renderer {
     constructor(stage: Stage) {
         super(stage);
 
-        const dt =  0.1;
-        const numiters = 1024;
-        this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, vec3.create(0, 50, 0), this.land, dt, 1024);
+        const dx =  0.1;
+        const numiters = 10000;
+        this.solver = new ThunderSoundSolver2D(vec3.create(0, 50, -50), vec3.create(0, 60, 50),  this.land, dx, numiters);
 
-        this.audiohandler = new AudioHandler(dt, numiters);
+        this.audiohandler = new AudioHandler(this.solver.dt, numiters);
 
         this.pane = renderer.createPane('Sound Renderer');
+        this.pane.addInput(this.params, 'ground_reflection', {min: 0, max: 1});
         this.pane.addInput(this.params, 'camera_position'); // 
         this.pane.addInput(this.params, 'sound_source_position'); 
         this.pane.addInput(this.params, 'number_of_iterations', {min: 1, max: 10000});
@@ -38,6 +40,8 @@ export class sound2Renderer extends renderer.Renderer {
     private async simulate() {
 
         let data: Float32Array = await this.solver.simulate();
+        console.log(data.length);
+        console.log(data.buffer);
         this.audiohandler.record(data);
         this.audiohandler.save_recording("test");
     }
