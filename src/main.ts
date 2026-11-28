@@ -11,6 +11,7 @@ import { sound2Renderer } from './renderers/thundersound_renderer';
 import { Camera } from './stage/camera';
 import { Cloud_Precomputation } from './stage/cloud_precomputation';
 import { Land_Precomputation } from './stage/land_precomputation';
+import { LightGrid_Precomputation } from './stage/lightGrid_precomputation';
 import { LightningGeneration } from './lightning/lightning_generation';
 import { Stage } from './stage/stage';
 
@@ -22,7 +23,8 @@ const camera = new Camera();
 const cloud_precomputation = new Cloud_Precomputation(camera);
 const land = new Land_Precomputation(camera);
 const lightning = new LightningGeneration();
-const stage = new Stage(camera, cloud_precomputation, lightning, land);
+const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_precomputation);
+const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land);
 
 var renderer: Renderer | undefined;
 
