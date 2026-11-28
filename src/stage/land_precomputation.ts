@@ -8,6 +8,10 @@ export class Land_Precomputation {
     private camera: Camera;
 
     static readonly textureRowSize = 2000;
+    
+    public reflection: number = 0.5; // used for sound sim, R = 0.5 is soft ground
+
+
     static readonly totalTextureElements = Land_Precomputation.textureRowSize*Land_Precomputation.textureRowSize;
 
     landTextureArray = new Float32Array(Land_Precomputation.totalTextureElements);
