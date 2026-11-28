@@ -236,7 +236,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     let position = vec3(f32(x),f32(y),f32(z));
 
     var perlin2D = PerlinNoise2D(position.xy/10.0);
-    cloudTextureSet.cloudTexture[cloudTexElementIdx] = perlin2D*35.5;
+    cloudTextureSet.cloudTexture[cloudTexElementIdx] = perlin2D*15.5;
 
     
 }

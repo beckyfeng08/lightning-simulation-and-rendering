@@ -122,7 +122,7 @@ export class allRenderer extends renderer.Renderer {
         renderPass.setPipeline(this.pipeline); // we have only one render pipelin but there may be more pipelines u wanna put in
         renderPass.setBindGroup(shaders.constants.bindGroup_uniforms, this.sceneUniformsBindGroup); // set ur own bind groups
 
-        renderPass.draw(480, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
+        renderPass.draw(6000, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
 
         this.lightningDrawing.render(renderPass);
 
