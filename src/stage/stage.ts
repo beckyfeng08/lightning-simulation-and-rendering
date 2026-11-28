@@ -1,5 +1,6 @@
 import { Camera } from "./camera";
 import { Cloud_Precomputation } from './cloud_precomputation';
+import { Land_Precomputation } from './land_precomputation';
 import { LightGrid_Precomputation } from './lightGrid_precomputation';
 import { LightningGeneration } from '../lightning/lightning_generation';
 
@@ -9,12 +10,13 @@ export class Stage {
     cloud_precomputation: Cloud_Precomputation;
     lightGrid_precomputation: LightGrid_Precomputation;
     lightning: LightningGeneration;
+    land: Land_Precomputation;
 
-
-    constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation, lightning: LightningGeneration) {
+    constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation, lightning: LightningGeneration, land: Land_Precomputation) {
         this.camera = camera;
         this.cloud_precomputation = cloud_precomputation;
         this.lightGrid_precomputation = lightGrid_precomputation;
         this.lightning = lightning;
+        this.land = land;
     }
 }

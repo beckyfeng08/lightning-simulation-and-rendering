@@ -1,5 +1,6 @@
 import { Camera } from './stage/camera';
 import { Cloud_Precomputation } from './stage/cloud_precomputation';
+import { Land_Precomputation } from './stage/land_precomputation';
 import { LightGrid_Precomputation } from './stage/lightGrid_precomputation';
 import { Stage } from './stage/stage';
 import { assert } from './utils/util';
@@ -68,6 +69,7 @@ export async function initWebGPU() {
 export abstract class Renderer {
     protected camera: Camera;
     protected cloud_precomputation: Cloud_Precomputation;
+    protected land: Land_Precomputation;
     protected lightGrid_precomputation: LightGrid_Precomputation;
     protected pane?: Pane;
 
@@ -78,9 +80,11 @@ export abstract class Renderer {
     constructor(stage: Stage) {
         this.camera = stage.camera;
         this.cloud_precomputation = stage.cloud_precomputation;
-        this.lightGrid_precomputation = stage.lightGrid_precomputation;
+        this.land = stage.land;
 
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
+        this.land.calculateLandBuffer(0.0);
+        this.lightGrid_precomputation = stage.lightGrid_precomputation;
         this.cloud_precomputation.onFrame(0.0);
     }
 

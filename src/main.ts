@@ -6,9 +6,11 @@ import { allRenderer } from './renderers/alltogether_renderer'; // TODO: add mor
 import { cloudRenderer } from './renderers/cloud_renderer'; 
 import { lightningRenderer } from './renderers/lightning_renderer';
 import { soundRenderer } from './renderers/sound_renderer'; 
+import { sound2Renderer } from './renderers/thundersound_renderer'; 
 
 import { Camera } from './stage/camera';
 import { Cloud_Precomputation } from './stage/cloud_precomputation';
+import { Land_Precomputation } from './stage/land_precomputation';
 import { LightGrid_Precomputation } from './stage/lightGrid_precomputation';
 import { LightningGeneration } from './lightning/lightning_generation';
 import { Stage } from './stage/stage';
@@ -19,14 +21,15 @@ await initWebAudio(); // sound fx, gpu based sound
 
 const camera = new Camera();
 const cloud_precomputation = new Cloud_Precomputation(camera);
-const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_precomputation);
+const land = new Land_Precomputation(camera);
 const lightning = new LightningGeneration();
-const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning);
+const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_precomputation);
+const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land);
 
 var renderer: Renderer | undefined;
 
 const renderModes = { all: 'all',
-    cloud: 'cloud', lightning: 'lightning', sound: 'sound', 
+    cloud: 'cloud', lightning: 'lightning', sound: 'sound', sound2: 'sound2'
 };
 
 function setRenderer(mode: string) {
@@ -41,6 +44,9 @@ function setRenderer(mode: string) {
             break;
         case renderModes.sound:
             renderer = new soundRenderer(stage);
+            break;
+        case renderModes.sound2:
+            renderer = new sound2Renderer(stage);
             break;
         case renderModes.all:
             renderer = new allRenderer(stage);
