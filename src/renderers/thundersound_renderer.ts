@@ -22,7 +22,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         const dx =  0.1;
         const numiters = 10000;
-        this.solver = new ThunderSoundSolver2D(vec3.create(0, 50, -50), vec3.create(0, 60, 50),  this.land, dx, numiters);
+        this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, vec3.create(0, 60, 50),  this.land, dx, numiters);
 
         this.audiohandler = new AudioHandler(this.solver.dt, numiters);
 
