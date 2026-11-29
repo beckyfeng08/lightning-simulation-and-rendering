@@ -55,10 +55,10 @@ struct LightningParameters {
 
 override stepsPerDispatch: u32 = 32u;
 
-const PRIMARY_NODES = 512u;
-const SECONDARY_CHANNELS = 16u;
+const PRIMARY_NODES = 1024u;
+const SECONDARY_CHANNELS = 128u;
 const SECONDARY_NODES = 128u;
-const TERTIARY_CHANNELS = 32u;
+const TERTIARY_CHANNELS = 512u;
 const TERTIARY_NODES = 64u;
 const PRIMARY_ATTRACTORS = 2049u;
 const SECONDARY_ATTRACTORS = 257u;
@@ -87,6 +87,26 @@ struct LightningBoltPoints {
 
 @group(0) @binding(5)
 var<storage, read_write> boltPoints: LightningBoltPoints;
+
+struct CloudBoltEntry {
+    pointOffset: u32,
+    pointCount: u32,
+    timingIndex: u32,
+    padding: u32,
+};
+
+@group(0) @binding(6) var<storage, read_write> cloudBoltPositions: array<vec4f>;
+@group(0) @binding(7) var<storage, read_write> cloudBoltList: array<CloudBoltEntry>;
+@group(0) @binding(8) var<uniform> cloudBoltSlot: vec4u;
+@group(0) @binding(9) var<storage, read_write> cloudBoltTiming: array<vec4f>;
+
+fn writeCloudBoltEntryAndTiming(pointOffset: u32) {
+    let slot = cloudBoltSlot.x;
+    cloudBoltList[slot] = CloudBoltEntry(pointOffset, boltPoints.count, slot, 0u);
+    cloudBoltTiming[slot].x = bitcast<f32>(cloudBoltSlot.z);
+    cloudBoltTiming[slot].y = bitcast<f32>(cloudBoltSlot.w);
+    cloudBoltTiming[slot].z = f32(state.maximumDepth);
+}
 
 fn branchRandom(seed: u32) -> f32 {
     var value = seed + params.seed;
@@ -145,7 +165,7 @@ fn channelDirectionWeight(channel: LightningChannel) -> f32 {
     if (channel.order == 0u) {
         return params.directionWeight;
     }
-    // Keep the existing slider useful while giving branch attractors more influence.
+    
     return params.directionWeight * (11.0 / 12.0);
 }
 
@@ -215,7 +235,6 @@ fn growOneStep(channelIndex: u32) {
         }
     }
 
-    // idk chat said to do this cause my stuff went jank
     if (length(growthDir) < 0.00001) {
         let toEnd = endPoint - tipPos;
         if (length(toEnd) < 0.00001) {
@@ -314,12 +333,12 @@ fn prepareSecondary() {
     if (channels[0].status != REACHED) {
         return;
     }
-    var roots: array<u32, 16>;
+    var roots: array<u32, SECONDARY_CHANNELS>;
     var candidateCount = 0u;
     for (var localIndex = 1u; localIndex + 1u < channels[0].nodeCount; localIndex++) {
         if (branchRandom(localIndex * 37u) < params.secondaryProbability) {
             candidateCount++;
-            // Reservoir sampling gives late roots the same chance as early roots.
+
             if (candidateCount <= SECONDARY_CHANNELS) {
                 roots[candidateCount - 1u] = localIndex;
             } else {
@@ -358,8 +377,8 @@ fn growSecondary(@builtin(global_invocation_id) id: vec3u) {
 @compute @workgroup_size(1)
 fn prepareTertiary() {
     state.tertiaryCount = 0u;
-    var roots: array<u32, 32>;
-    var parents: array<u32, 32>;
+    var roots: array<u32, TERTIARY_CHANNELS>;
+    var parents: array<u32, TERTIARY_CHANNELS>;
     var candidateCount = 0u;
     for (var parentIndex = 1u; parentIndex <= state.secondaryCount; parentIndex++) {
         let parent = channels[parentIndex];
@@ -395,8 +414,7 @@ fn growTertiary(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
-@compute @workgroup_size(1)
-fn summarize() {
+fn summarizeBolt() {
     state.nodeCount = 0u;
     state.maximumDepth = 0u;
     state.failedBranches = 0u;
@@ -413,7 +431,7 @@ fn summarize() {
         }
     }
     let primary = channels[0];
-    // Export only the valid main-channel positions, in growth order.
+
     for (var index = 0u; index < primary.nodeCount; index++) {
         boltPoints.points[index] = nodes[primary.nodeStart + index].position;
     }
@@ -424,5 +442,20 @@ fn summarize() {
         state.status = 1u;
     } else if (primary.status == CAPACITY_REACHED) {
         state.status = 2u;
+    }
+}
+
+@compute @workgroup_size(1)
+fn summarize() {
+    summarizeBolt();
+}
+
+@compute @workgroup_size(1)
+fn summarizeCloudBolt() {
+    summarizeBolt();
+    let pointOffset = cloudBoltSlot.x * cloudBoltSlot.y;
+    writeCloudBoltEntryAndTiming(pointOffset);
+    for (var point = 0u; point < boltPoints.count; point++) {
+        cloudBoltPositions[pointOffset + point] = boltPoints.points[point];
     }
 }
