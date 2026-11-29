@@ -1,5 +1,6 @@
 import { Camera } from "./camera";
 import { Cloud_Precomputation } from './cloud_precomputation';
+import { Land_Precomputation } from './land_precomputation';
 import { LightGrid_Precomputation } from './lightGrid_precomputation';
 import type { LightningGeneration, LightningSceneBuffers } from '../lightning/lightning_generation';
 
@@ -8,8 +9,9 @@ export class Stage {
     camera: Camera;
     cloud_precomputation: Cloud_Precomputation;
     lightGrid_precomputation: LightGrid_Precomputation;
+    land: Land_Precomputation;
 
-    // now have a list of lightning bolts instead of just one.
+    // now have a list of lightning bolts instead of just one
     readonly lightningBolts: LightningGeneration[];
 
     // for animating lightning
@@ -20,12 +22,11 @@ export class Stage {
             (this.lightningTiming.stayVisible || revealTime < this.lightningTiming.disappearAfter);
     }
 
-    constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation,
-        lightning: LightningGeneration, readonly lightningSceneBuffers: LightningSceneBuffers) {
+    constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation, lightning: LightningGeneration, land: Land_Precomputation, readonly lightningSceneBuffers: LightningSceneBuffers) {
         this.camera = camera;
         this.cloud_precomputation = cloud_precomputation;
         this.lightGrid_precomputation = lightGrid_precomputation;
-       
+        this.land = land;
         this.lightningBolts = [lightning];
     }
 }
