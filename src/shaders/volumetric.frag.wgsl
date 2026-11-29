@@ -37,8 +37,10 @@ struct LightningBoltPoints {
 @group(${bindGroup_uniforms}) @binding(2) var<storage, read>  lightGridTextureSet: LightTextureSet;
 @group(${bindGroup_uniforms}) @binding(3) var<storage, read>  boltPoints: LightningBoltPoints;
 
-@group(1) @binding(0) var positionTex: texture_2d<f32>;
-@group(1) @binding(1) var positionTexSampler: sampler;
+@group(1) @binding(0) var lightningPositionTex: texture_2d<f32>;
+@group(1) @binding(1) var lightningPositionTexSampler: sampler;
+@group(1) @binding(2) var landPositionTex: texture_2d<f32>;
+@group(1) @binding(3) var landPositionTexSampler: sampler;
 
 struct FragInput
 {
@@ -395,10 +397,22 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
   var maxRayMarchDistance = 30.0;
 
-  let lightningPos = textureSample(positionTex, positionTexSampler, fragPosUV);
+  let lightningPos = textureSample(lightningPositionTex, lightningPositionTexSampler, fragPosUV);
+  let landPos = textureSample(landPositionTex, landPositionTexSampler, fragPosUV);
+  var objectColor = vec4f(0.0,0.0,0.0, 0.0); // lightning color
+  var lightningDist = 9999.0;
+  var landDist = 9999.0;
   if(lightningPos.a > 0.0) {
-    let lightningDistToCam = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
-    maxRayMarchDistance = min(distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz), maxRayMarchDistance);
+    lightningDist = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
+    maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
+    objectColor = vec4f(1.0,0.8,1.0, 1.0);
+  }
+  if(landPos.a > 0.0) {
+    landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
+    if (landDist < lightningDist) {
+      objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
+    }
+    maxRayMarchDistance = min(landDist, maxRayMarchDistance);
   }
 
   
@@ -580,9 +594,9 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   // occlude sky behind cloud instead of just adding to it
   let cloudOcclusionToSky = (1.0 - (accumulatedDensity/3.0));
   finalSkyColor = cloudOcclusionToSky*finalSkyColor + accumulatedCloudColor;
-  if(lightningPos.a > 0.0) {
+  if(lightningPos.a > 0.0 || landPos.a > 0.0) {
     let lightningOcclusionFactor = (1.0 - (accumulatedDensity/3.0));
-    finalSkyColor += vec3(0.7,0.5,1.0)*lightningOcclusionFactor;
+    finalSkyColor = accumulatedCloudColor + objectColor.xyz*cloudOcclusionToSky;
   }
   
 

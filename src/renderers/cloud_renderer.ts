@@ -8,13 +8,22 @@ import {createPane} from '../renderer';
 export class cloudRenderer extends renderer.Renderer {
     sceneUniformsBindGroupLayout: GPUBindGroupLayout;
     sceneUniformsBindGroup: GPUBindGroup;
+    landSceneUniformsBindGroupLayout: GPUBindGroupLayout;
+    landSceneUniformsBindGroup: GPUBindGroup;
 
     gbufferMatBindGroupLayout: GPUBindGroupLayout;
     gbufferMatBindGroup: GPUBindGroup;
 
-    positionTexture: GPUTexture;
-    positionTextureView: GPUTextureView;
-    positionTextureSampler: GPUSampler;
+    lightningPositionTexture: GPUTexture;
+    lightningPositionTextureView: GPUTextureView;
+    lightningPositionTextureSampler: GPUSampler;
+
+    landPositionTexture: GPUTexture;
+    landPositionTextureView: GPUTextureView;
+    landPositionTextureSampler: GPUSampler;
+
+    landDepthTexture: GPUTexture;
+    landDepthTextureView: GPUTextureView;
 
     lightning: LightningGeneration;
     lightningDrawing: LightningDrawing;
@@ -22,6 +31,7 @@ export class cloudRenderer extends renderer.Renderer {
     params = { clearBlue: 0.3 };
 
     pipeline: GPURenderPipeline;
+    landPipeline: GPURenderPipeline;
 
     constructor(stage: Stage) {
         super(stage);
@@ -36,13 +46,13 @@ export class cloudRenderer extends renderer.Renderer {
         this.lightningDrawing.addControls(lightningControls);
 
         // LIGHTNING TEXTURE SETUP
-        this.positionTexture = renderer.device.createTexture({
+        this.lightningPositionTexture = renderer.device.createTexture({
             size: [renderer.canvas.width, renderer.canvas.height],
             format: renderer.canvasFormat,
             usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
         });
-        this.positionTextureView = this.positionTexture.createView();
-        this.positionTextureSampler = renderer.device.createSampler({
+        this.lightningPositionTextureView = this.lightningPositionTexture.createView();
+        this.lightningPositionTextureSampler = renderer.device.createSampler({
             addressModeU: "clamp-to-edge",
             addressModeV: "clamp-to-edge",
             magFilter: "linear",
@@ -50,16 +60,48 @@ export class cloudRenderer extends renderer.Renderer {
             mipmapFilter: "linear"
         });
 
+        // LAND TEXTURE SETUP
+        this.landPositionTexture = renderer.device.createTexture({
+            size: [renderer.canvas.width, renderer.canvas.height],
+            format: "rgba16float",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        this.landPositionTextureView = this.landPositionTexture.createView();
+        this.landPositionTextureSampler = renderer.device.createSampler({
+            addressModeU: "clamp-to-edge",
+            addressModeV: "clamp-to-edge",
+            magFilter: "linear",
+            minFilter:"linear",
+            mipmapFilter: "linear"
+        });
+
+        this.landDepthTexture = renderer.device.createTexture({
+            size: [renderer.canvas.width, renderer.canvas.height],
+            format: "depth24plus",
+            usage: GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        this.landDepthTextureView = this.landDepthTexture.createView();
+
         this.gbufferMatBindGroupLayout = renderer.device.createBindGroupLayout({
             label: "gbuffer material bind group layout",
             entries: [
-                { // position 
+                { // lightning position 
                     binding: 0,
                     visibility: GPUShaderStage.FRAGMENT,
                     texture: {}
                 },
-                { // position sampler
+                { // lightning position sampler
                     binding: 1,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    sampler: {}
+                },
+                { // land position 
+                    binding: 2,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    texture: {}
+                },
+                { // land position sampler
+                    binding: 3,
                     visibility: GPUShaderStage.FRAGMENT,
                     sampler: {}
                 }
@@ -72,15 +114,24 @@ export class cloudRenderer extends renderer.Renderer {
             entries: [
                 {
                     binding: 0,
-                    resource: this.positionTextureView
+                    resource: this.lightningPositionTextureView
                 },
                 {
                     binding: 1,
-                    resource: this.positionTextureSampler
+                    resource: this.lightningPositionTextureSampler
+                },
+                {
+                    binding: 2,
+                    resource: this.landPositionTextureView
+                },
+                {
+                    binding: 3,
+                    resource: this.landPositionTextureSampler
                 }
             ]
         });
 
+        // SETUP FOR CLOUDS
         // 1) create the bind group layout
         this.sceneUniformsBindGroupLayout = renderer.device.createBindGroupLayout({
             label: "scene uniforms bind group layout",
@@ -161,6 +212,75 @@ export class cloudRenderer extends renderer.Renderer {
                 topology: 'triangle-list',
             },
         });
+
+        // SETUP FOR LAND
+        // 1) create the bind group layout
+        this.landSceneUniformsBindGroupLayout = renderer.device.createBindGroupLayout({
+            label: "land scene uniforms bind group layout",
+            entries: [
+                { // camera uniforms
+                    binding: 0,
+                    visibility: GPUShaderStage.VERTEX,
+                    buffer: { type: "uniform" }
+                },
+                { // cloud texture set
+                    binding: 1,
+                    visibility: GPUShaderStage.VERTEX,
+                    buffer: { type: "read-only-storage" }
+                }
+            ]
+        });
+        // 2) create the bind group (actually pass in buffer here)
+        this.landSceneUniformsBindGroup = renderer.device.createBindGroup({
+            label: "land scene uniforms bind group",
+            layout: this.landSceneUniformsBindGroupLayout,
+            entries: [
+                {
+                    binding: 0,
+                    resource: { buffer: this.camera.uniformsBuffer }
+                },
+                {
+                    binding: 1,
+                    resource: { buffer: this.land.landTextureStorageBuffer }
+                }
+            ]
+        });
+        // 3) create the pipeline. We may need multiple pipeliens like a compute shader one
+        this.landPipeline = renderer.device.createRenderPipeline({
+            layout: renderer.device.createPipelineLayout({
+                label: "all pipeline layout",
+                bindGroupLayouts: [
+                    this.landSceneUniformsBindGroupLayout
+                ]
+            }),
+            depthStencil: {
+                depthWriteEnabled: true,
+                depthCompare: "less",
+                format: "depth24plus"
+            },
+            vertex: {
+                module: renderer.device.createShaderModule({
+                    label: "vert shader",
+                    code: shaders.landVertWGSL
+                }),
+                entryPoint: 'main',
+            },
+            fragment: {
+                module: renderer.device.createShaderModule({
+                    label: "frag shader",
+                    code: shaders.landFragWGSL,
+                }),
+                entryPoint: 'main',
+                targets: [
+                    {
+                        format: "rgba16float",
+                    }
+                ]
+            },
+            primitive: {
+                topology: 'triangle-list',
+            },
+        });
     }
 
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
@@ -169,10 +289,11 @@ export class cloudRenderer extends renderer.Renderer {
         const encoderLightning = renderer.device.createCommandEncoder();
         const canvasTextureViewLightning = renderer.context.getCurrentTexture().createView();
 
+        // Lightning Pass
         const renderPassDescriptorLightning: GPURenderPassDescriptor = {
             colorAttachments: [
                 {
-                view: this.positionTextureView,
+                view: this.lightningPositionTextureView,
                 clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
                 loadOp: 'clear',
                 storeOp: 'store',
@@ -189,7 +310,39 @@ export class cloudRenderer extends renderer.Renderer {
 
         renderer.device.queue.submit([encoderLightning.finish()]); // tell it to render on screen
         this.lightning.afterSubmit();
+        
+        // Land Pass
+        const landEncoder = renderer.device.createCommandEncoder();
+        const landCanvasTextureView = renderer.context.getCurrentTexture().createView();
 
+        const landRenderPassDescriptor: GPURenderPassDescriptor = {
+            colorAttachments: [
+                {
+                view: this.landPositionTextureView,
+                clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
+                loadOp: 'clear',
+                storeOp: 'store',
+                },
+            ],
+            depthStencilAttachment: {
+                view: this.landDepthTextureView,
+                depthClearValue: 1.0,
+                depthLoadOp: "clear",
+                depthStoreOp: "store"
+            }
+        };
+        const landRenderPass  = landEncoder.beginRenderPass(landRenderPassDescriptor);
+
+        landRenderPass.setPipeline(this.landPipeline); // we have only one render pipelin but there may be more pipelines u wanna put in
+        landRenderPass.setBindGroup(shaders.constants.bindGroup_uniforms, this.landSceneUniformsBindGroup); // set ur own bind groups
+
+        landRenderPass.draw(48000, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
+
+        landRenderPass.end();
+
+        renderer.device.queue.submit([landEncoder.finish()]); // tell it to render on screen
+        
+        // Combine pass (including clouds)
         const encoder = renderer.device.createCommandEncoder();
         const canvasTextureView = renderer.context.getCurrentTexture().createView();
 
