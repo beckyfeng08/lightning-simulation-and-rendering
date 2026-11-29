@@ -81,7 +81,7 @@ const PARAMS = {
 // Tweakpane: easily adding tweak control for parameters.
 
 // see alltogether_renderer for what to do to add your own ui controls
-const renderParams = {mode: renderModes.cloud};
+const renderParams = {mode: renderModes.lightning};
 const selectorPane = createPane('Renderer');
 selectorPane.addInput(renderParams, 'mode', {options: renderModes}).on('change', (ev) => setRenderer(ev.value));
 

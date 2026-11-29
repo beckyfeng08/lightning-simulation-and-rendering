@@ -193,7 +193,7 @@ export class LightningGeneration {
         return Math.hypot(this.endPoint.x - this.startPoint.x,
             this.endPoint.y - this.startPoint.y, this.endPoint.z - this.startPoint.z);
     }
-    reveal = { appearAt: 0, duration: 2.0 };
+    reveal = { appearAt: 0 };
     debugInfo = {
         status: 'Waiting to generate',
         nodeCount: 1,
@@ -518,7 +518,7 @@ export class LightningGeneration {
             this.debugInfo.status !== 'Generation readback failed';
     }
 
-    updateReveal(deltaTime: number, revealTime?: number) {
+    updateReveal(deltaTime: number, duration: number, revealTime?: number, brightness = 1) {
         if (!this.revealReady) {
             return;
         }
@@ -528,14 +528,13 @@ export class LightningGeneration {
             this.revealElapsed = Math.max(0, revealTime);
         }
 
-        const duration = this.reveal.duration;
         let progress = 1;
 
         if (duration > 0) {
             progress = Math.min(1, this.revealElapsed / duration);
         }
         this.revealDepth = Math.floor(this.maximumDepth * progress + 0.000001);
-        renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0, new Float32Array([this.revealDepth, 0, 0, 0]));
+        renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0, new Float32Array([this.revealDepth, brightness, 0, 0]));
     }
 }
 
@@ -594,14 +593,14 @@ export class LightningSceneBuffers {
     }
 
     update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
-        playbackTime: number, { disappearAfter, stayVisible }: Stage['lightningTiming']) {
+        playbackTime: number, { revealDuration: duration, disappearAfter, stayVisible }: Stage['lightningTiming']) {
         const device = this.device;
         const buffers = this.getBuffers(bolts.length);
         const summary = this.cloudSummaryPipeline ??= createLightningPipeline(device, 'summarizeCloudBolt');
 
         for (const [index, bolt] of bolts.entries()) {
             const previous = this.cloudBoltRecords[index];
-            const { appearAt, duration } = bolt.reveal;
+            const { appearAt } = bolt.reveal;
             const recordOffset = index * boltRecordBytes;
             const summarize = () => {
                 const offset = index * buffers.slotStride;
@@ -631,7 +630,7 @@ export class LightningSceneBuffers {
                     device.queue.writeBuffer(buffers.timing, recordOffset, new Float32Array([appearAt, duration]));
                 }
             }
-            bolt.updateReveal(deltaTime, playbackTime - appearAt);
+            bolt.updateReveal(deltaTime, duration, playbackTime - appearAt);
             const ready = bolt.revealReady;
             if (previous?.ready !== ready) {
                 device.queue.writeBuffer(buffers.timing, recordOffset + 12, new Float32Array([Number(ready)]));
@@ -655,7 +654,6 @@ export function addLightningBolt(stage: Stage, source = stage.lightningBolts[0])
     bolt.params = { ...source.params, seed: (source.params.seed + 1) >>> 0 };
     bolt.startPoint = { ...source.startPoint, x: source.startPoint.x + 1 };
     bolt.endPoint = { ...source.endPoint, x: source.endPoint.x + 1 };
-    bolt.reveal.duration = source.reveal.duration;
     try {
         bolt.regenerate(bolt.params);
     } catch (error) {

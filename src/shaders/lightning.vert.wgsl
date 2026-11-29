@@ -57,7 +57,7 @@ fn main(
     //default positions
     var output: VertexOutput;
     output.position = vec4f(2.0, 2.0, 2.0, 1.0);
-    output.color = vec4f(1.0);
+    output.color = vec4f(vec3f(reveal.y), 1.0);
     output.lightningPos = vec3f(0.0);
 
     if (state.status == 0u || child.valid == 0u ||
