@@ -23,7 +23,7 @@ export class allRenderer extends renderer.Renderer {
 
         // moved all my lightning drawing and pipelines setup in lightning renderer so it doesnt get 2 cluttered here
         this.stage = stage;
-        this.lightningDrawing = new LightningDrawing(stage, stage.lightning);
+        this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
         this.lightningDrawing.addControls(lightningControls);

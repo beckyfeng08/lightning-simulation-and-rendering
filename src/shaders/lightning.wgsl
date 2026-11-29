@@ -88,6 +88,26 @@ struct LightningBoltPoints {
 @group(0) @binding(5)
 var<storage, read_write> boltPoints: LightningBoltPoints;
 
+struct CloudBoltEntry {
+    pointOffset: u32,
+    pointCount: u32,
+    timingIndex: u32,
+    padding: u32,
+};
+
+@group(0) @binding(6) var<storage, read_write> cloudBoltPositions: array<vec4f>;
+@group(0) @binding(7) var<storage, read_write> cloudBoltList: array<CloudBoltEntry>;
+@group(0) @binding(8) var<uniform> cloudBoltSlot: vec4u;
+@group(0) @binding(9) var<storage, read_write> cloudBoltTiming: array<vec4f>;
+
+fn writeCloudBoltEntryAndTiming(pointOffset: u32) {
+    let slot = cloudBoltSlot.x;
+    cloudBoltList[slot] = CloudBoltEntry(pointOffset, boltPoints.count, slot, 0u);
+    cloudBoltTiming[slot].x = bitcast<f32>(cloudBoltSlot.z);
+    cloudBoltTiming[slot].y = bitcast<f32>(cloudBoltSlot.w);
+    cloudBoltTiming[slot].z = f32(state.maximumDepth);
+}
+
 fn branchRandom(seed: u32) -> f32 {
     var value = seed + params.seed;
     value = (value ^ (value >> 16u)) * 0x7feb352du;
@@ -394,8 +414,7 @@ fn growTertiary(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
-@compute @workgroup_size(1)
-fn summarize() {
+fn summarizeBolt() {
     state.nodeCount = 0u;
     state.maximumDepth = 0u;
     state.failedBranches = 0u;
@@ -423,5 +442,20 @@ fn summarize() {
         state.status = 1u;
     } else if (primary.status == CAPACITY_REACHED) {
         state.status = 2u;
+    }
+}
+
+@compute @workgroup_size(1)
+fn summarize() {
+    summarizeBolt();
+}
+
+@compute @workgroup_size(1)
+fn summarizeCloudBolt() {
+    summarizeBolt();
+    let pointOffset = cloudBoltSlot.x * cloudBoltSlot.y;
+    writeCloudBoltEntryAndTiming(pointOffset);
+    for (var point = 0u; point < boltPoints.count; point++) {
+        cloudBoltPositions[pointOffset + point] = boltPoints.points[point];
     }
 }

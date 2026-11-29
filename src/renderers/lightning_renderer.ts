@@ -15,9 +15,9 @@ export class lightningRenderer extends renderer.Renderer {
         super(stage);
 
         this.stage = stage;
-        this.lightningDrawing = new LightningDrawing(stage, stage.lightning);
+        this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.pane = renderer.createPane('Lightning Bolt');
-        this.lightningDrawing.addControls(this.pane);
+        this.lightningDrawing.addControls(this.pane, true);
     }
 
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
@@ -39,15 +39,17 @@ export class lightningRenderer extends renderer.Renderer {
 
         for (const bolt of this.stage.lightningBolts) {
             bolt.compute(encoder);
-            bolt.updateReveal(this.dt);
+            const revealTime = this.stage.lightningPlaybackTime - bolt.reveal.appearAt;
+            bolt.updateReveal(this.dt, revealTime);
         }
 
         const renderPass = encoder.beginRenderPass(renderPassDescriptor);
-        this.lightningDrawing.render(renderPass);
+        this.lightningDrawing.render(renderPass, this.stage.lightningPlaybackTime);
         renderPass.end();
 
         renderer.device.queue.submit([encoder.finish()]);
         for (const bolt of this.stage.lightningBolts) bolt.afterSubmit();
+        this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000;
     }
 }
 
@@ -170,7 +172,22 @@ export class LightningDrawing {
         });
     }
 
-    addControls(pane: Pane | FolderApi) {
+    addControls(pane: Pane | FolderApi, showAppearControl = false) {
+        if (showAppearControl) {
+            pane.addButton({ title: 'Replay' }).on('click', () => {
+                this.stage.lightningPlaybackTime = 0;
+            });
+            const timing = this.stage.lightningTiming;
+            const timingControls = pane.addFolder({ title: 'Animation timing (all bolts)' });
+            const stayVisible = timingControls.addInput(timing, 'stayVisible', { label: 'Stay visible' });
+            const disappearAfter = timingControls.addInput(timing, 'disappearAfter', {
+                label: 'Disappear after (s)', min: 0, step: 0.1,
+            });
+            disappearAfter.disabled = timing.stayVisible;
+            stayVisible.on('change', ({ value }) => {
+                disappearAfter.disabled = value;
+            });
+        }
         const selection = { bolt: this.stage.lightningBolts.indexOf(this.generation) };
         let selector: ReturnType<typeof pane.addInput>;
         let controls: FolderApi;
@@ -178,7 +195,7 @@ export class LightningDrawing {
             controls?.dispose();
             this.generation = this.stage.lightningBolts[selection.bolt];
             controls = pane.addFolder({ title: 'Selected bolt', expanded: true });
-            this.addBoltControls(controls);
+            this.addBoltControls(controls, showAppearControl);
         };
         const rebuild = () => {
             selector?.dispose();
@@ -214,7 +231,7 @@ export class LightningDrawing {
         rebuild();
     }
 
-    private addBoltControls(pane: Pane | FolderApi) {
+    private addBoltControls(pane: Pane | FolderApi, showAppearControl: boolean) {
 
         pane.addButton({ title: 'Set start and end points' }).on('click', () => {
             placement.expanded = !placement.expanded;
@@ -297,8 +314,11 @@ export class LightningDrawing {
             regenerate();
             seedInput.refresh();
         });
+        if (showAppearControl) {
+            pane.addInput(this.generation.reveal, 'appearAt', { label: 'Appear at (s)', min: 0, step: 0.1 });
+        }
         pane.addInput(this.generation.reveal, 'duration', {
-            label: 'Debug reveal (s)', min: 0, max: 10, step: 0.1,
+            label: 'Reveal duration (s)', min: 0, max: 10, step: 0.1,
         });
         pane.addMonitor(this.generation.debugInfo, 'status', { label: 'Generation' });
         pane.addMonitor(this.generation.debugInfo, 'nodeCount', { label: 'Nodes' });
@@ -309,10 +329,13 @@ export class LightningDrawing {
         pane.addMonitor(this.generation.debugInfo, 'failedBranches', { label: 'Failed branches' });
     }
 
-    render(renderPass: GPURenderPassEncoder) {
+    render(renderPass: GPURenderPassEncoder, playbackTime?: number) {
         renderPass.setBindGroup(0, this.sceneUniformsBindGroup);
         renderPass.setPipeline(this.boltPipeline);
         for (const bolt of this.stage.lightningBolts) {
+            if (playbackTime !== undefined && !this.stage.isLightningVisible(playbackTime - bolt.reveal.appearAt)) {
+                continue;
+            }
             let bindGroup = this.boltBindGroups.get(bolt);
             if (!bindGroup) {
                 bindGroup = this.createBoltBindGroup(bolt);

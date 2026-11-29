@@ -193,7 +193,7 @@ export class LightningGeneration {
         return Math.hypot(this.endPoint.x - this.startPoint.x,
             this.endPoint.y - this.startPoint.y, this.endPoint.z - this.startPoint.z);
     }
-    reveal = { duration: 2.0 };
+    reveal = { appearAt: 0, duration: 2.0 };
     debugInfo = {
         status: 'Waiting to generate',
         nodeCount: 1,
@@ -211,6 +211,7 @@ export class LightningGeneration {
     private revealElapsed = 0;
     private maximumDepth = 0;
     private generationId = 0;
+    get generationVersion() { return this.generationId; }
     private needsGeneration = true;
     private readback?: { buffer: GPUBuffer; generationId: number; startTime: number; started: boolean };
     private parameterBuffer: GPUBuffer;
@@ -409,9 +410,9 @@ export class LightningGeneration {
         this.lightningRevealBuffer.destroy();
     }
 
-    compute(encoder: GPUCommandEncoder) {
+    compute(encoder: GPUCommandEncoder, summarize?: () => void) {
         if (!this.needsGeneration) {
-            return;
+            return false;
         }
         this.needsGeneration = false;
         this.debugInfo.status = 'Generating';
@@ -422,7 +423,11 @@ export class LightningGeneration {
         this.encodePass(encoder, this.branchPipelines.growSecondary, Math.ceil((lightningLayout.secondaryNodes - 1) / stepsPerDispatch), lightningLayout.secondaryChannels);
         this.encodePass(encoder, this.branchPipelines.prepareTertiary, 1);
         this.encodePass(encoder, this.branchPipelines.growTertiary, Math.ceil((lightningLayout.tertiaryNodes - 1) / stepsPerDispatch), lightningLayout.tertiaryChannels);
-        this.encodePass(encoder, this.branchPipelines.summarize, 1);
+        if (summarize) {
+            summarize();
+        } else {
+            this.encodePass(encoder, this.branchPipelines.summarize, 1);
+        }
 
         const buffer = renderer.device.createBuffer({
             label: 'Lightning Generation Result',
@@ -431,6 +436,25 @@ export class LightningGeneration {
         });
         encoder.copyBufferToBuffer(this.lightningStateBuffer, 0, buffer, 0, resultBytes);
         this.readback = { buffer, generationId: this.generationId, startTime, started: false };
+        return true;
+    }
+
+    encodeCloudSummary(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, outputBindings: GPUBindGroupEntry[]) {
+        const bindGroup = renderer.device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [
+                { binding: 1, resource: { buffer: this.lightningNodeBuffer } },
+                { binding: 2, resource: { buffer: this.lightningStateBuffer } },
+                { binding: 4, resource: { buffer: this.channelBuffer } },
+                { binding: 5, resource: { buffer: this.lightningBoltPointBuffer } },
+                ...outputBindings,
+            ],
+        });
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.dispatchWorkgroups(1);
+        pass.end();
     }
 
     private encodePass(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, batches: number, channels = 1) {
@@ -489,20 +513,144 @@ export class LightningGeneration {
         }
     }
 
-    updateReveal(deltaTime: number) {
-        if (this.needsGeneration || this.debugInfo.status === 'Generating' ||
-            this.debugInfo.status === 'Generation readback failed') {
+    get revealReady() {
+        return !this.needsGeneration && this.debugInfo.status !== 'Generating' &&
+            this.debugInfo.status !== 'Generation readback failed';
+    }
+
+    updateReveal(deltaTime: number, revealTime?: number) {
+        if (!this.revealReady) {
             return;
         }
-        this.revealElapsed += Math.max(0, deltaTime) / 1000;
-        const progress = this.reveal.duration <= 0 ? 1 :
-            Math.min(1, this.revealElapsed / this.reveal.duration);
+        if (revealTime === undefined) {
+            this.revealElapsed += Math.max(0, deltaTime) / 1000;
+        } else {
+            this.revealElapsed = Math.max(0, revealTime);
+        }
+
+        const duration = this.reveal.duration;
+        let progress = 1;
+
+        if (duration > 0) {
+            progress = Math.min(1, this.revealElapsed / duration);
+        }
         this.revealDepth = Math.floor(this.maximumDepth * progress + 0.000001);
         renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0, new Float32Array([this.revealDepth, 0, 0, 0]));
     }
 }
 
-export function addLightningBolt(stage: Stage, source = stage.lightning) {
+const boltRecordBytes = 16;
+const pointsPerBolt = maxNodes;
+
+export interface SharedLightningBuffers {
+    positions: GPUBuffer;
+    timing: GPUBuffer;
+    boltList: GPUBuffer;
+    playback: GPUBuffer;
+    slotParameters: GPUBuffer;
+    slotStride: number;
+    capacity: number;
+}
+
+interface CloudBoltRecord {
+    bolt: LightningGeneration;
+    generation: number;
+    appearAt: number;
+    duration: number;
+    ready: boolean;
+}
+
+export class LightningSceneBuffers {
+    private cloudLightningBuffers?: SharedLightningBuffers;
+    private cloudSummaryPipeline?: GPUComputePipeline;
+    private cloudBoltRecords: CloudBoltRecord[] = [];
+
+    constructor(private readonly device: GPUDevice) {}
+
+    getBuffers(capacity: number) {
+        const device = this.device;
+        const previous = this.cloudLightningBuffers;
+        if (previous && previous.capacity >= capacity) return previous;
+
+        const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
+        const uniform = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
+        const slotStride = Math.max(boltRecordBytes, device.limits.minUniformBufferOffsetAlignment);
+        const buffers = {
+            positions: device.createBuffer({ size: capacity * pointsPerBolt * boltRecordBytes, usage: storage }),
+            timing: device.createBuffer({ size: capacity * boltRecordBytes, usage: storage }),
+            boltList: device.createBuffer({ size: capacity * boltRecordBytes, usage: storage }),
+            playback: previous?.playback ?? device.createBuffer({ size: boltRecordBytes, usage: uniform }),
+            slotParameters: device.createBuffer({ size: capacity * slotStride, usage: uniform }),
+            slotStride,
+            capacity,
+        };
+        previous?.positions.destroy();
+        previous?.timing.destroy();
+        previous?.boltList.destroy();
+        previous?.slotParameters.destroy();
+        this.cloudBoltRecords = [];
+        this.cloudLightningBuffers = buffers;
+        return buffers;
+    }
+
+    update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
+        playbackTime: number, { disappearAfter, stayVisible }: Stage['lightningTiming']) {
+        const device = this.device;
+        const buffers = this.getBuffers(bolts.length);
+        const summary = this.cloudSummaryPipeline ??= createLightningPipeline(device, 'summarizeCloudBolt');
+
+        for (const [index, bolt] of bolts.entries()) {
+            const previous = this.cloudBoltRecords[index];
+            const { appearAt, duration } = bolt.reveal;
+            const recordOffset = index * boltRecordBytes;
+            const summarize = () => {
+                const offset = index * buffers.slotStride;
+                const parameters = new ArrayBuffer(boltRecordBytes);
+                new Uint32Array(parameters).set([index, pointsPerBolt]);
+                new Float32Array(parameters).set([appearAt, duration], 2);
+                device.queue.writeBuffer(buffers.slotParameters, offset, parameters);
+                bolt.encodeCloudSummary(encoder, summary, [
+                    { 
+                        binding: 6, 
+                        resource: { buffer: buffers.positions } 
+                    },
+                    { 
+                        binding: 7, 
+                        resource: { 
+                            buffer: buffers.boltList } },
+                    { binding: 8, resource: { buffer: buffers.slotParameters, offset, size: boltRecordBytes } },
+                    { binding: 9, resource: { buffer: buffers.timing } },
+                ]);
+            };
+
+            const generated = bolt.compute(encoder, summarize);
+            if (!generated) {
+                if (previous?.bolt !== bolt || previous.generation !== bolt.generationVersion) {
+                    summarize();
+                } else if (previous.appearAt !== appearAt || previous.duration !== duration) {
+                    device.queue.writeBuffer(buffers.timing, recordOffset, new Float32Array([appearAt, duration]));
+                }
+            }
+            bolt.updateReveal(deltaTime, playbackTime - appearAt);
+            const ready = bolt.revealReady;
+            if (previous?.ready !== ready) {
+                device.queue.writeBuffer(buffers.timing, recordOffset + 12, new Float32Array([Number(ready)]));
+            }
+            this.cloudBoltRecords[index] = { bolt, generation: bolt.generationVersion, appearAt, duration, ready };
+        }
+        const boltCount = bolts.length;
+        if (this.cloudBoltRecords.length > boltCount) {
+            encoder.clearBuffer(buffers.boltList, boltCount * boltRecordBytes,
+                (this.cloudBoltRecords.length - boltCount) * boltRecordBytes);
+            this.cloudBoltRecords.length = boltCount;
+        }
+        device.queue.writeBuffer(buffers.playback, 0,
+            new Float32Array([playbackTime, disappearAfter, Number(stayVisible), 0]));
+        return buffers;
+    }
+}
+
+export function addLightningBolt(stage: Stage, source = stage.lightningBolts[0]) {
     const bolt = new LightningGeneration();
     bolt.params = { ...source.params, seed: (source.params.seed + 1) >>> 0 };
     bolt.startPoint = { ...source.startPoint, x: source.startPoint.x + 1 };
@@ -524,6 +672,5 @@ export function removeLightningBolt(stage: Stage, bolt: LightningGeneration) {
         return;
     }
     stage.lightningBolts.splice(index, 1);
-    stage.lightning = stage.lightningBolts[0];
     bolt.destroy();
 }

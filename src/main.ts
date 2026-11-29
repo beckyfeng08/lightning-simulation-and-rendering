@@ -1,6 +1,6 @@
 import './style.css'
 import { Pane } from 'tweakpane';
-import { initWebGPU, Renderer, createPane } from './renderer';
+import { initWebGPU, Renderer, createPane, device } from './renderer';
 import { initWebAudio } from './sound/sound';
 import { allRenderer } from './renderers/alltogether_renderer'; // TODO: add more renderers as we see git
 import { cloudRenderer } from './renderers/cloud_renderer'; 
@@ -10,7 +10,7 @@ import { soundRenderer } from './renderers/sound_renderer';
 import { Camera } from './stage/camera';
 import { Cloud_Precomputation } from './stage/cloud_precomputation';
 import { LightGrid_Precomputation } from './stage/lightGrid_precomputation';
-import { LightningGeneration } from './lightning/lightning_generation';
+import { LightningGeneration, LightningSceneBuffers } from './lightning/lightning_generation';
 import { Stage } from './stage/stage';
 
 
@@ -21,7 +21,9 @@ const camera = new Camera();
 const cloud_precomputation = new Cloud_Precomputation(camera);
 const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_precomputation);
 const lightning = new LightningGeneration();
-const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning);
+//where we will store the buffers for position, animation, and indexing
+const lightningSceneBuffers = new LightningSceneBuffers(device);
+const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, lightningSceneBuffers);
 
 var renderer: Renderer | undefined;
 
