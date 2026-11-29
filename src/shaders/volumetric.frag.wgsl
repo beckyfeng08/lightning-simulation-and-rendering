@@ -532,7 +532,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       // add to total color
       accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.5;
 
-      var lightingPointsArraySize = 2;
+      let lightingPointsArraySize: u32 = 2;
 
       // iterate through lightning (now the list of lighting bolts) point lights and add to cloud
       for (var boltIndex: u32 = 0; boltIndex < arrayLength(&lightningBoltList); boltIndex++) {
