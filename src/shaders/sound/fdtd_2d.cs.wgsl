@@ -19,7 +19,7 @@ struct Source {
 @group(0) @binding(1) var<storage, read_write> sources: array<Source>;
 @group(0) @binding(2) var<storage, read_write> pressures: array<vec4<f32>>; // px, py, p _
 @group(0) @binding(3) var<storage, read_write> velocities: array<vec2<f32>>; // vx, vy
-@group(0) @binding(4) var<storage, read_write> solids: array<f32>;
+@group(0) @binding(4) var<storage, read_write> solids: array<vec2<f32>>; //  <solid (0 - air, 1 - solid), absorption (Y = (1-R)/((1+R)*rho*c)). R=1: rigid, R=0: fully absorbing>
 @group(0) @binding(5) var<storage, read_write> recording: array<f32>;
 @group(0) @binding(6) var<storage, read_write> stepcounter: vec4<u32>;
 @group(0) @binding(7) var<storage, read_write> pml: array<f32>;
@@ -37,6 +37,16 @@ fn b_py(y: i32) -> f32 { return pml[4 * uniforms.dims.x + 3 * uniforms.dims.y + 
 fn get_2d_idx(x:i32, y:i32)->u32
 {
     return u32(x + y * uniforms.dims.x);
+}
+
+fn get_face_vb(idx1: u32, idx2: u32) -> f32 {
+    let solid1 = solids[idx1];
+    let solid2 = solids[idx2];
+    if (solid1.x > 0.5 && solid2.x < 0.5) 
+    { return solid1.y * pressures[idx2].z; }  // ground on the + side
+    if (solid2.x > 0.5 && solid1.x < 0.5) 
+    { return -solid2.y * pressures[idx1].z; }  // ground on the - side
+    return 0.0; // air-air or solid-solid medium
 }
 
 @compute @workgroup_size(64)
@@ -81,16 +91,18 @@ fn update_velocities(@builtin(global_invocation_id) g: vec3<u32>)
     if (x > 0) {
         let xm1y = get_2d_idx(x - 1, y);
         let dpdx = pressures[xy].z - pressures[xm1y].z;
-        let bx = max(solids[xy], solids[xm1y]);
-        v.x = (1.0 - bx) * (a_vx(x) * v.x - b_vx(x) * dpdx * uniforms.kv);
+        let bx = max(solids[xy].x, solids[xm1y].x);
+        let vbx = get_face_vb(xy, xm1y);
+        v.x = (1.0 - bx) * (a_vx(x) * v.x - b_vx(x) * dpdx * uniforms.kv) + bx * vbx;
     }
 
     if (y > 0)
     {
         let xym1 = get_2d_idx(x, y - 1);
         let dpdy = pressures[xy].z - pressures[xym1].z;
-        let by = max(solids[xy], solids[xym1]);
-        v.y = (1.0 - by) * (a_vy(y) * v.y - b_vy(y) * dpdy * uniforms.kv);
+        let by = max(solids[xy].x, solids[xym1].x);
+        let vby = get_face_vb(xy, xym1);
+        v.y = (1.0 - by) * (a_vy(y) * v.y - b_vy(y) * dpdy * uniforms.kv) + by * vby;
     }
 
     // write
