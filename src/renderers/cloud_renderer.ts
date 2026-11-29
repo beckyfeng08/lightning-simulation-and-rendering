@@ -1,11 +1,13 @@
 import * as renderer from '../renderer';
 import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
-import { LightningGeneration } from '../lightning/lightning_generation';
+import type { SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
 import {createPane} from '../renderer';
 
+
 export class cloudRenderer extends renderer.Renderer {
+    private stage: Stage;
     sceneUniformsBindGroupLayout: GPUBindGroupLayout;
     sceneUniformsBindGroup: GPUBindGroup;
     landSceneUniformsBindGroupLayout: GPUBindGroupLayout;
@@ -25,7 +27,7 @@ export class cloudRenderer extends renderer.Renderer {
     landDepthTexture: GPUTexture;
     landDepthTextureView: GPUTextureView;
 
-    lightning: LightningGeneration;
+    lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
     params = { clearBlue: 0.3 };
@@ -35,15 +37,16 @@ export class cloudRenderer extends renderer.Renderer {
 
     constructor(stage: Stage) {
         super(stage);
+        // needed to add this here so we can access the global time clock in stage
+        this.stage = stage;
 
         this.pane = createPane('Cloud Renderer');
         this.pane.addInput(this.params, 'clearBlue', {min: 0, max: 1});
 
-        this.lightning = stage.lightning;
-        this.lightningDrawing = new LightningDrawing(stage, this.lightning);
+        this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        this.lightningDrawing.addControls(lightningControls);
+        this.lightningDrawing.addControls(lightningControls, true);
 
         // LIGHTNING TEXTURE SETUP
         this.lightningPositionTexture = renderer.device.createTexture({
@@ -155,10 +158,26 @@ export class cloudRenderer extends renderer.Renderer {
                     binding: 3,
                     visibility: GPUShaderStage.FRAGMENT,
                     buffer: { type: "read-only-storage" }
+                },
+                { // reveal timing settings for each bolt
+                    binding: 4,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    buffer: { type: "read-only-storage" }
+                },
+                { // indices for each bolt
+                    binding: 5,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    buffer: { type: "read-only-storage" }
+                },
+                { // playback clock and shared disappearance settings
+                    binding: 6,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    buffer: { type: "uniform" }
                 }
             ]
         });
 
+        this.lightningList = stage.lightningSceneBuffers.getBuffers(stage.lightningBolts.length);
         this.sceneUniformsBindGroup = renderer.device.createBindGroup({
             label: "scene uniforms bind group",
             layout: this.sceneUniformsBindGroupLayout,
@@ -177,9 +196,21 @@ export class cloudRenderer extends renderer.Renderer {
                 },
                 {
                     binding: 3,
-                    resource: { buffer: this.lightning.lightningBoltPointBuffer }
-                }
-            ]
+                    resource: { buffer: this.lightningList.positions }
+                },
+                {
+                    binding: 4,
+                    resource: { buffer: this.lightningList.timing }
+                },
+                {
+                    binding: 5,
+                    resource: { buffer: this.lightningList.boltList }
+                },
+                {
+                    binding: 6,
+                    resource: { buffer: this.lightningList.playback }
+                },
+            ],
         });
 
         this.pipeline = renderer.device.createRenderPipeline({
@@ -287,7 +318,6 @@ export class cloudRenderer extends renderer.Renderer {
     override draw() {
 
         const encoderLightning = renderer.device.createCommandEncoder();
-        const canvasTextureViewLightning = renderer.context.getCurrentTexture().createView();
 
         // Lightning Pass
         const renderPassDescriptorLightning: GPURenderPassDescriptor = {
@@ -301,16 +331,58 @@ export class cloudRenderer extends renderer.Renderer {
             ],
         };
 
-        this.lightning.compute(encoderLightning);
-        this.lightning.updateReveal(this.dt);
+        //adding in timing
+        const playbackTime = this.stage.lightningPlaybackTime;
+        const buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+        // if we add more bolts, the buffer sizes change so we need to reallocate.
+        if (this.lightningList !== buffers) {
+            this.lightningList = buffers;
+            this.sceneUniformsBindGroup = renderer.device.createBindGroup({
+            label: "scene uniforms bind group",
+            layout: this.sceneUniformsBindGroupLayout,
+            entries: [
+                {
+                    binding: 0,
+                    resource: { buffer: this.camera.uniformsBuffer }
+                },
+                {
+                    binding: 1,
+                    resource: { buffer: this.cloud_precomputation.cloudTextureStorageBuffer }
+                },
+                {
+                    binding: 2,
+                    resource: { buffer: this.lightGrid_precomputation.lightGridTextureStorageBuffer }
+                },
+                {
+                    binding: 3,
+                    resource: { buffer: this.lightningList.positions }
+                },
+                {
+                    binding: 4,
+                    resource: { buffer: this.lightningList.timing }
+                },
+                {
+                    binding: 5,
+                    resource: { buffer: this.lightningList.boltList }
+                },
+                {
+                    binding: 6,
+                    resource: { buffer: this.lightningList.playback }
+                },
+            ],
+        });
+        }
         const renderPassLightning  = encoderLightning.beginRenderPass(renderPassDescriptorLightning);
-        this.lightningDrawing.render(renderPassLightning);
+        //I need to pass in the timing here
+        this.lightningDrawing.render(renderPassLightning, playbackTime);
 
         renderPassLightning.end();
 
         renderer.device.queue.submit([encoderLightning.finish()]); // tell it to render on screen
-        this.lightning.afterSubmit();
-        
+        //again over all active bolts
+        for (const bolt of this.stage.lightningBolts)
+            bolt.afterSubmit();
+
         // Land Pass
         const landEncoder = renderer.device.createCommandEncoder();
         const landCanvasTextureView = renderer.context.getCurrentTexture().createView();
@@ -369,5 +441,6 @@ export class cloudRenderer extends renderer.Renderer {
         renderPass.end();
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
+        this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
     }
 }
