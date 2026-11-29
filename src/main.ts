@@ -12,7 +12,7 @@ import { Camera } from './stage/camera';
 import { Cloud_Precomputation } from './stage/cloud_precomputation';
 import { Land_Precomputation } from './stage/land_precomputation';
 import { LightGrid_Precomputation } from './stage/lightGrid_precomputation';
-import { LightningGeneration, LightningSceneBuffers } from './lightning/lightning_generation';
+import { addLightningBolt, LightningGeneration, LightningSceneBuffers } from './lightning/lightning_generation';
 import { Stage } from './stage/stage';
 
 
@@ -27,6 +27,16 @@ const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_prec
 //where we will store the buffers for position, animation, and indexing
 const lightningSceneBuffers = new LightningSceneBuffers(device);
 const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land, lightningSceneBuffers);
+const secondBolt = addLightningBolt(stage, lightning);
+secondBolt.startPoint.z = -4;
+secondBolt.endPoint.z = -4;
+secondBolt.reveal.appearAt = 1;
+secondBolt.regenerate(secondBolt.params);
+const thirdBolt = addLightningBolt(stage, secondBolt);
+thirdBolt.startPoint.z = 4;
+thirdBolt.endPoint.z = 4;
+thirdBolt.reveal.appearAt = 2;
+thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
 
@@ -71,7 +81,7 @@ const PARAMS = {
 // Tweakpane: easily adding tweak control for parameters.
 
 // see alltogether_renderer for what to do to add your own ui controls
-const renderParams = {mode: renderModes.all};
+const renderParams = {mode: renderModes.cloud};
 const selectorPane = createPane('Renderer');
 selectorPane.addInput(renderParams, 'mode', {options: renderModes}).on('change', (ev) => setRenderer(ev.value));
 

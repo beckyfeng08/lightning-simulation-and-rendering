@@ -614,8 +614,8 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
 
           // add to total color 
-          // note I also changed it from 0.4 to 0.15 cause it was way 2 bright
-          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.15;
+          // note I also changed it from 0.4 to 0.05 cause it was way 2 bright
+          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05;
         }
       }
 
