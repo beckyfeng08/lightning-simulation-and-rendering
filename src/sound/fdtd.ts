@@ -1,4 +1,5 @@
 import {AudioHandler} from './sound'
+import { Vec3 } from "wgpu-matrix";
 
 export abstract class FDTD {
     // Finite Difference Time Domain Abstract class, 2D and 3D implementations extend off of this. Define template functions/varibales both classes use
@@ -42,13 +43,17 @@ export abstract class FDTD {
         return this.numiters;
     }
 
+    public static admittanceFromR(R: number): number { // how much sound reflects off ground. R = 1 is fully reflective, R = 0 is fully absorbing
+        return (1 - R) / ((1 + R) * FDTD.rho * FDTD.c);
+    }
+
     protected abstract make_pml(n: number, m: number, R: number): Float32Array; // makes the pml on the CPU. n - layer thickness, in cells m - polynormial order 2-3, R - target reflection
 
     public abstract start_simulation():  Promise<Float32Array>; // runs the compute shader
 
     public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
 
-    public abstract set_solid(mask: Float32Array): void;
+    public abstract populate_solid_buffer(mask: Float32Array, admittance: number): void;
 
     public abstract clear_sounds(): void;
 

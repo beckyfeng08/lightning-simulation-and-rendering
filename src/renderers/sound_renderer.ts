@@ -3,6 +3,8 @@ import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
 import {ThunderSound, generateDefaultSound, resumeAudio, bufferFromWAV, AudioHandler} from '../sound/sound'
 import { FDTD_2D } from '../sound/fdtd_2d';
+import {FDTD} from '../sound/fdtd';
+import { vec3 } from 'wgpu-matrix';
 // import { FDTD_3D } from '../sound/fdtd_3d';
 
 
@@ -110,14 +112,16 @@ export class soundRenderer extends renderer.Renderer {
 
         // FDTD_2D.c = this.params.humidity; // figure it out
         return;
-
     }
 
     private async simulate() {
 
         this.fdtd.clear_sounds(); // clear before simulating
 
-        // this.fdtd.set_solid();
+
+        this.fdtd.set_solid( vec3.create(0.0,50.0,50.0), vec3.create(0.0,50.0,0.0), this.land.landTextureArray, Y);   // currently hard coding lightning to (0, 10, 0)
+
+        // TODO: take a portion of set_solid to define the plane between camera and sound source
 
         // const positions = new Int32Array([20,20, 20]);
         const positions = new Int32Array([20,20]);

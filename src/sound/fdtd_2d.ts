@@ -1,3 +1,4 @@
+import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
 import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl?raw";
@@ -8,8 +9,7 @@ export class FDTD_2D extends FDTD {
     private dimx: number;
     private dimy: number;
 
-    private micposx:number=10;
-    private micposy:number=10;
+    private micpos: Vec2 = vec2.create(10, 10);  // initialize default if not touched
 
     // CPU for sound sources (position, pressure and time, populated in inject_sound_at)
     private maxsources: number; // max number of sound sources we can do
@@ -46,7 +46,9 @@ export class FDTD_2D extends FDTD {
     // end compute passes per interval so that device isn't lost
     private readonly stepsPerInterval: number = 256;
 
-    constructor(resx:number, resy:number,
+
+    constructor(
+        resx:number, resy:number,
         dx: number= 0.1, dt: number= 0.00206, numiters: number = 1000, padding:number = 8, maxsrcs: number = 1024)
     {
         // regular constructor stuff
@@ -58,7 +60,7 @@ export class FDTD_2D extends FDTD {
         this.dimx = resx;
         this.dimy = resy;
         this.maxsources = maxsrcs;
-        this.solid = new Float32Array(resx * resy); // set to 0 for now
+        this.solid = new Float32Array(resx * resy * 2); // set to 0 for now
 
         // this.audiohandler = new AudioHandler(this.dt, numiters);
 
@@ -111,7 +113,7 @@ export class FDTD_2D extends FDTD {
             this.dev_solids,
             0,
             this.solid // TODO: cpu buffer, need to populate
-        )
+        );
 
         this.dev_step = device.createBuffer({
             label: "dev step",
@@ -213,8 +215,8 @@ export class FDTD_2D extends FDTD {
         const uniforms_floatcast = new Float32Array(uniforms);
         const uniforms_uintcast = new Uint32Array(uniforms);
 
-        uniforms_intcast[0] = Math.min(Math.max(this.micposx, 0), this.dimx - 1);
-        uniforms_intcast[1] = Math.min(Math.max(this.micposy, 0), this.dimy - 1);
+        uniforms_intcast[0] = Math.min(Math.max(this.micpos[0], 0), this.dimx - 1);
+        uniforms_intcast[1] = Math.min(Math.max(this.micpos[1], 0), this.dimy - 1);
         uniforms_intcast[2] = this.dimx;
         uniforms_intcast[3] = this.dimy;
         uniforms_floatcast[4] = 1.0 / (FDTD.rho * this.dx);
@@ -374,16 +376,23 @@ export class FDTD_2D extends FDTD {
         this.numsources = 0;
     }
 
-    override set_solid(mask: Float32Array): void {
-        if (mask.length !== this.solid.length) throw new Error("set_solid: wrong mask size");
 
-        this.solid.set(mask);
-        device.queue.writeBuffer(this.dev_solids, 0, this.solid);
+    // takes in a populated mask of solids and medium's admittance, then writes it into the gpu TODO: maybe put this in the constructor??
+    override populate_solid_buffer(mask: Float32Array, admittance: number = 0.0): void {
+
+    if (mask.length * 2 !== this.solid.length) throw new Error("set_solid: wrong mask size");
+
+    for (let i = 0; i < mask.length; i++) {
+        this.solid[2 * i] = mask[i];  // solid flag
+        this.solid[2 * i + 1] = mask[i] > 0.5 ? admittance : 0.0; // add Y information here (ground sound reflection info)
+    }
+
+    device.queue.writeBuffer(this.dev_solids, 0, this.solid);
     }
 
     public set_mic_at(x:number, y:number)
     {
-        this.micposx = Math.floor(x);
-        this.micposy = Math.floor(y);
+        this.micpos[0] = Math.floor(x);
+        this.micpos[1] = Math.floor(y);
     }
 }
