@@ -1,4 +1,4 @@
-import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
+import { Vec2, vec2} from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
 import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl?raw";
@@ -40,7 +40,7 @@ export class FDTD_2D extends FDTD {
     private compute_bindgroup: GPUBindGroup;
 
     // workgroup stuff
-    private readonly workGroupSize: number = 8;
+    private readonly workGroupSize: number = 32;
     private readonly injectGroupSize: number = 64;
 
     // end compute passes per interval so that device isn't lost

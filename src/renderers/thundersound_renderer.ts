@@ -22,7 +22,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         const dx =  0.1;
         const numiters = 10000;
-        this.solver = new ThunderSoundSolver2D(vec3.create(0, 50, -50), vec3.create(0, 60, 50),  this.land, dx, numiters);
+        this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, vec3.create(0, 60, 50),  this.land, dx, numiters);
 
         this.audiohandler = new AudioHandler(this.solver.dt, numiters);
 
@@ -49,6 +49,8 @@ export class sound2Renderer extends renderer.Renderer {
     override stop() {
         super.stop();
     }
+
+      // TODO: check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
 
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
     override draw() {
