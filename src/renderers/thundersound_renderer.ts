@@ -50,6 +50,8 @@ export class sound2Renderer extends renderer.Renderer {
         super.stop();
     }
 
+      // TODO: check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
+
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
     override draw() {
         // eventually we probably wanna have some debug view

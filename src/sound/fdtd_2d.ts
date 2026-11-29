@@ -1,4 +1,4 @@
-import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
+import { Vec2, vec2} from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
 import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl?raw";
