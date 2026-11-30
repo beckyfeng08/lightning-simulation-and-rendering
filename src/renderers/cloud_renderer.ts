@@ -34,7 +34,7 @@ export class cloudRenderer extends renderer.Renderer {
     lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
-    params = { clearBlue: 0.3 };
+    params = { cloudDensity: 0.7 };
 
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
@@ -45,7 +45,8 @@ export class cloudRenderer extends renderer.Renderer {
         this.stage = stage;
 
         this.pane = createPane('Cloud Renderer');
-        this.pane.addInput(this.params, 'clearBlue', {min: 0, max: 1});
+        this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity)); 
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         // ui for lightning

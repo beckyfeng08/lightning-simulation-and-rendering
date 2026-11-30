@@ -433,7 +433,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   if(lightningPos.a > 0.0) {
     lightningDist = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
     maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
-    objectColor = vec4f(1.0,0.8,1.0, 1.0);
+    objectColor = vec4f(1.0,0.9,1.0, 1.0);
   }
   if(landPos.a > 0.0) {
     landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
@@ -537,7 +537,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       // txss = txms;
 
       //SINGLE SCATTERING NAIVE BELOW
-      for(var j = 0; j < 17; j++) {
+      for(var j = 0; j < 10; j++) {
         var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
         if (shadowRayCloudSample > 0.0) {
           txss += dx *lg;
@@ -559,7 +559,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.5;
 
       // was 2 but changes to 7 to see the contribution over the whole bolt better
-      let lightingPointsArraySize: u32 = 7;
+      let lightingPointsArraySize: u32 = 5;
 
       // iterate through lightning (now the list of lighting bolts) point lights and add to cloud
       for (var boltIndex: u32 = 0; boltIndex < arrayLength(&lightningBoltList); boltIndex++) {
@@ -610,7 +610,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
 
           //SINGLE SCATTERING NAIVE BELOW
-          for(var j = 0; j < 17; j++) {
+          for(var j = 0; j < 10; j++) {
             var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
             if (shadowRayCloudSample > 0.0) {
               txss += dx *lg;

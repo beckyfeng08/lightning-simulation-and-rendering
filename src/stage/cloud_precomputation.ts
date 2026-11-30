@@ -15,6 +15,7 @@ s
     cloudTextureStorageBuffer: GPUBuffer;
 
     timeUniformBuffer: GPUBuffer;
+    cloudDensityUniformBuffer: GPUBuffer;
 
     createCloudTextureComputeBindGroupLayout: GPUBindGroupLayout;
     createCloudTextureComputeBindGroup: GPUBindGroup;
@@ -37,6 +38,12 @@ s
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         });
 
+        this.cloudDensityUniformBuffer = device.createBuffer({
+            label: "cloud density uniform",
+            size: 4,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+        });
+
         this.createCloudTextureComputeBindGroupLayout = device.createBindGroupLayout({
             label: "cloud texture compute bind group layout",
             entries: [
@@ -47,6 +54,11 @@ s
                 },
                 { // time
                     binding: 1,
+                    visibility: GPUShaderStage.COMPUTE,
+                    buffer: { type: "uniform" }
+                },
+                { // cloud density
+                    binding: 2,
                     visibility: GPUShaderStage.COMPUTE,
                     buffer: { type: "uniform" }
                 }
@@ -64,6 +76,10 @@ s
                 {
                     binding: 1,
                     resource: { buffer: this.timeUniformBuffer }
+                },
+                {
+                    binding: 2,
+                    resource: { buffer: this.cloudDensityUniformBuffer }
                 }
             ]
         });
@@ -92,8 +108,9 @@ s
         device.queue.writeBuffer(this.cloudTextureStorageBuffer, 8, new Uint32Array([Cloud_Precomputation.textureRowSizeY]));        // row size y
     }
 
-    onFrame(time: number) {
+    onFrame(time: number, cloudDensity: number) {
         device.queue.writeBuffer(this.timeUniformBuffer, 0, new Float32Array([time]));
+        device.queue.writeBuffer(this.cloudDensityUniformBuffer, 0, new Float32Array([cloudDensity]));
 
         const encoder = device.createCommandEncoder();
 
