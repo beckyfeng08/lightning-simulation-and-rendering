@@ -348,8 +348,8 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 1.0;
-    let maxX = 100.0;
+    let maxY = 1.3;
+    let maxX = 9.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -459,7 +459,13 @@ fn main(in: FragInput) -> Output {
   if (boltInFront && boltBrightness >= 1.0) {
     maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
   } else if (landPos.a > 0.0) {
-    landColor = vec3f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18);
+    let colorGradient = distance(lightPos, landPos.xyz)-25;
+      //objectColor = vec4f(landNorm.xyz, 1.0);
+      landColor = vec3f(0.1,0.3,0.3);
+      let lambertian = abs(dot(landNorm.xyz, normalize(lightPos-landPos.xyz)));
+      landColor = vec3f(0.3,0.3,0.3);
+      landColor = landColor * (lambertian*0.5 + .5);
+      //landColor = landNorm.xyz;
   }
 
   
@@ -478,33 +484,32 @@ fn main(in: FragInput) -> Output {
   var stepFactor = outside_cloud_stepFactor;
   var currMarchPos = rayOrigin + rayDir*0.001;
 
-  var finalSkyColor = vec3(0.05,0.14,0.23)*0.5;
+  var finalSkyColor = vec3(0.05,0.14,0.23);
   var accumulatedCloudColor = vec3(0.0);
   //finalSkyColor = vec3(0.0);
 
   // NEXT: IF ANGLE IS POINTING DOWN (Y < 0 ??) then show land color probably
-  if(rayDir.y < -0.1) {
-      
+  var l_i = normalize(lightPos);
+  // should rayDir be negated ?????
+  var tempRayDir = rayDir;
+  if(rayDir.y < 0.0) {
+    tempRayDir.y = -1.0 * tempRayDir.y;
   }
-  else {
-    var l_i = normalize(lightPos);
-    // should rayDir be negated ?????
-    var theta = acos(dot(l_i, 1.0*rayDir));
-    // Mie
-    // Rayleigh
-    // Add them together
-    var cameraPos = vec3f(0.0);
-    var light_illuminance = vec3f(1.0, 1.0, 1.0);
-    var currX = cameraPos;
-    for(var i = 0; i < 15; i++) {
-      currX += rayDir*1000.0;
-      var l_scat_mie = mie_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * mie_phaseFunction(theta, 0.8)*light_illuminance;
-      var l_scat_rayleigh = rayleigh_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * rayleigh_phaseFunction(theta)*light_illuminance;
-      // ray march from origin to sky (only a few big steps) for all functions taking in x
-      // NOTE: SIGMA GOES OUTSIDE SUMMATION for different lights
-      //finalSkyColor += (l_scat_mie + l_scat_rayleigh) * 500.0;
-      finalSkyColor += l_scat_mie*0.02 + l_scat_rayleigh*10000.0 + vec3f(mie_sigma_scattering(currX)*.002);
-    }
+  var theta = acos(dot(l_i, 1.0*tempRayDir));
+  // Mie
+  // Rayleigh
+  // Add them together
+  var cameraPos = vec3f(0.0);
+  var light_illuminance = vec3f(1.0, 1.0, 1.0);
+  var currX = cameraPos;
+  for(var i = 0; i < 15; i++) {
+    currX += tempRayDir*1000.0;
+    var l_scat_mie = mie_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * mie_phaseFunction(theta, 0.8)*light_illuminance;
+    var l_scat_rayleigh = rayleigh_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * rayleigh_phaseFunction(theta)*light_illuminance;
+    // ray march from origin to sky (only a few big steps) for all functions taking in x
+    // NOTE: SIGMA GOES OUTSIDE SUMMATION for different lights
+    //finalSkyColor += (l_scat_mie + l_scat_rayleigh) * 500.0;
+    finalSkyColor += l_scat_mie*0.04 + l_scat_rayleigh*20000.0 + vec3f(mie_sigma_scattering(currX)*.004);
   }
 
   var occlusionFactor = 1.0;  // along primary ray
