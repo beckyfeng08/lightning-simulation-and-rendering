@@ -61,6 +61,8 @@ struct LightningPlayback {
 @group(1) @binding(1) var lightningPositionTexSampler: sampler;
 @group(1) @binding(2) var landPositionTex: texture_2d<f32>;
 @group(1) @binding(3) var landPositionTexSampler: sampler;
+@group(1) @binding(4) var landColorTex: texture_2d<f32>;
+@group(1) @binding(5) var landColorTexSampler: sampler;
 
 struct FragInput
 {
@@ -244,7 +246,7 @@ fn random1(p : f32) -> f32 {
 fn convertVec3ToCloudTexIndexOriginal(pos: vec3f) -> i32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*30.0;
+  var factoredPos = pos*28.0;
   return i32(floor(factoredPos.x+halfRow) + floor(factoredPos.y+halfRowY)*f32(cloudTextureSet.rowSize) + floor(factoredPos.z+halfRow)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY));
 }
 
@@ -255,7 +257,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*30.0;
+  var factoredPos = pos*28.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -297,7 +299,7 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn trilinearInterpolatePosToLightTexture(pos: vec3f, index: i32) -> f32 {
   var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
   var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
-  var factoredPos = pos*30.0;
+  var factoredPos = pos*28.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -341,7 +343,7 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
     let maxY = 1.0;
-    let maxX = 7.0;
+    let maxX = 100.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -420,8 +422,11 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
   var maxRayMarchDistance = 30.0;
 
+  let lightPos = vec3(0.0, 25.0,0.0);
+
   let lightningPos = textureSample(lightningPositionTex, lightningPositionTexSampler, fragPosUV);
   let landPos = textureSample(landPositionTex, landPositionTexSampler, fragPosUV);
+  let landNorm = textureSample(landColorTex, landColorTexSampler, fragPosUV);
   var objectColor = vec4f(0.0,0.0,0.0, 0.0); // lightning color
   var lightningDist = 9999.0;
   var landDist = 9999.0;
@@ -433,7 +438,11 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   if(landPos.a > 0.0) {
     landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
     if (landDist < lightningDist) {
-      objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
+      let lambertian = abs(dot(landNorm.xyz, normalize(lightPos-landPos.xyz)));
+      //objectColor = vec4f(landNorm.xyz, 1.0);
+      var landColor = vec3f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18);
+      landColor = vec3f(0.3,0.3,0.3);
+      objectColor = vec4f(landColor * (lambertian*0.5 + .5), 1.0);
     }
     maxRayMarchDistance = min(landDist, maxRayMarchDistance);
   }
@@ -447,17 +456,15 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   let rayOrigin = cameraUniforms.cameraPos.xyz;
   let rayDir = normalize(in.vertPos.xyz - rayOrigin).xyz;
 
-  let lightPos = vec3(0.0, 25.0,0.0);
-
   var stepFactor = outside_cloud_stepFactor;
   var currMarchPos = rayOrigin + rayDir*0.001;
 
-  var finalSkyColor = vec3(0.05,0.14,0.23);
+  var finalSkyColor = vec3(0.05,0.14,0.23)*0.5;
   var accumulatedCloudColor = vec3(0.0);
   //finalSkyColor = vec3(0.0);
 
   // NEXT: IF ANGLE IS POINTING DOWN (Y < 0 ??) then show land color probably
-  if(rayDir.y < 0.0) {
+  if(rayDir.y < -0.1) {
       
   }
   else {
@@ -477,7 +484,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       // ray march from origin to sky (only a few big steps) for all functions taking in x
       // NOTE: SIGMA GOES OUTSIDE SUMMATION for different lights
       //finalSkyColor += (l_scat_mie + l_scat_rayleigh) * 500.0;
-      finalSkyColor += l_scat_mie*0.07 + l_scat_rayleigh*10000.0 + vec3f(mie_sigma_scattering(currX)*.007);
+      finalSkyColor += l_scat_mie*0.02 + l_scat_rayleigh*10000.0 + vec3f(mie_sigma_scattering(currX)*.002);
     }
   }
 

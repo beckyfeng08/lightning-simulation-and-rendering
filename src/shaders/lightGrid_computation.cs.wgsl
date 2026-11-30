@@ -30,7 +30,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*20.0;
+  var factoredPos = pos*28.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -72,8 +72,8 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
-    let maxY = 7.0;
-    let maxX = 7.0;
+    let maxY = 1.0;
+    let maxX = 100.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -125,7 +125,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
 
     var occlusionFactor = 1.0;  // along primary ray
     var accumulatedDensity = 0.0; //used to early terminate ray at max density
-    var dx = 0.9; // cloud density (uniform across cloud for now)
+    var dx = 3.9; // cloud density (uniform across cloud for now)
     var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
     var currMarchPos_ShadowRay = unfactoredPos;
