@@ -18,6 +18,9 @@ export class FDTD_2D extends FDTD {
     private sources_floatcast: Float32Array; // float cast of pospresstime to extract pressure data
     private sources_intcast: Int32Array;  // int cast of pospresstimeto extract positionxy, and time data
 
+    // CPU buffer (for debugging purposes)
+    private pressure_buffer: Float32Array;
+
 
     // GPU buffers
     private dev_uniforms: GPUBuffer; // uniforms to be buffered
@@ -91,9 +94,11 @@ export class FDTD_2D extends FDTD {
             usage: storagereadwrite
         });
 
+        this.pressure_buffer = new Float32Array(this.dimx * this.dimy * 4);
+
         this.dev_pressures = device.createBuffer({
             label: "dev pressures", 
-            size: this.dimx * this.dimy * 16, // vec4<f32> (px, py, p, _, px, py, p, _, ...)
+            size: this.pressure_buffer.byteLength, // vec4<f32> (px, py, p, _, px, py, p, _, ...)
             usage: storagereadwrite
         });
 
@@ -398,4 +403,20 @@ export class FDTD_2D extends FDTD {
         this.micpos[0] = Math.floor(x);
         this.micpos[1] = Math.floor(y);
     }
+
+    // THESE GETTERS WERE MOSTLY USED FOR THE SOUND DEBUG VISUALIZER BUT USE THESE AS U WISH
+    // getters, uniforms
+    get dims() {return [this.dimx, this.dimy]; }
+    get camposgrid() { return [this.micpos[0], this.micpos[1]]}
+
+    // get buffers
+    get solidbuffer()
+    {  return this.solid; }
+
+    get pressurebuffer()
+    {  return this.pressure_buffer; }
+
+    get sourcesbuffer()
+    {return this.sources; }
+
 }

@@ -3,10 +3,15 @@ import { Stage } from '../stage/stage';
 import { AudioHandler} from '../sound/sound'
 import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
 import { ThunderSound } from '../sound/thunder_sound';
-import { vec3 } from 'wgpu-matrix';
+import sounddebug from '../shaders/sound/sound_debug_visualizer.wgsl';
 
 
 export class sound2Renderer extends renderer.Renderer {
+
+    pipeline: GPURenderPipeline;
+    sceneUniformsBindGroupLayout: GPUBindGroupLayout;
+    sceneUniformsBindGroup: GPUBindGroup;
+    vertexBuffer: GPUBuffer;
 
     params = {
         ground_reflection: 0.5,
@@ -181,7 +186,105 @@ export class sound2Renderer extends renderer.Renderer {
         this.pane.addInput(this.params, 'number_of_iterations', {min: 1, max: 10000});
         // add more as necessary
 
-        this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate()); 
+        this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate());
+
+        // 6. IGNORE BELOW; NOT RELEVANT FOR ACTUAL SOUND SIMULATION: visualization for sound simulation. referenced code from https://github.com/GoogleChromeLabs/your-first-webgpu-app-codelab/blob/main/03-grid-of-squares.html
+        const vertices = new Float32Array([
+            -1, -1,
+            1, -1,
+            1,  1,
+
+            -1, -1,
+            1,  1,
+            -1,  1,
+        ]);
+
+        this.vertexBuffer = renderer.device.createBuffer({
+            label: "Cell vertices",
+            size: vertices.byteLength,
+            usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+        });
+
+        renderer.device.queue.writeBuffer(this.vertexBuffer, 0, vertices);
+
+
+        // Create a buffer that describes the grid.
+        const uniformArray = new Float32Array([this.solver.fdtd.dims[0], this.solver.fdtd.dims[1], this.solver.fdtd.camposgrid[0], this.solver.fdtd.camposgrid[1]]);
+
+        const uniformBuffer = renderer.device.createBuffer({
+            label: "Grid Uniforms",
+            size: uniformArray.byteLength,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        renderer.device.queue.writeBuffer(uniformBuffer, 0, uniformArray);
+
+        // it might be good how to figure out how to use indirect buffers to put this for visualization or else we can copy over the pressure buffer from cpu then back to gpu
+        const dev_pressureBuffer = renderer.device.createBuffer({
+            label: "pressure buffer",
+            size:  this.solver.fdtd.pressurebuffer.byteLength,
+            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
+        });
+
+        const dev_solids = renderer.device.createBuffer({
+            label: "solid buffer",
+            size:  this.solver.fdtd.solidbuffer.byteLength,
+            usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
+        });
+        renderer.device.queue.writeBuffer(dev_solids, 0,  this.solver.fdtd.solidbuffer);
+
+
+        this.sceneUniformsBindGroupLayout = renderer.device.createBindGroupLayout({
+            label: "cell renderer bind group layout",
+            entries: [
+                { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+                { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },  // pressure
+                { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },  // solids
+            ]
+        });
+
+        // Create a bind group to pass the grid uniforms into the pipeline
+        this.sceneUniformsBindGroup = renderer.device.createBindGroup({
+            label: "Cell renderer bind group",
+            layout: this.sceneUniformsBindGroupLayout,
+            entries: [
+                {   
+                    binding: 0,
+                    resource: { buffer: uniformBuffer } 
+                },
+                 {   
+                    binding: 1,
+                    resource: { buffer: dev_pressureBuffer} 
+                },
+                 {   
+                    binding: 2,
+                    resource: { buffer: dev_solids } 
+                }
+        ],
+        });
+
+        const vertexBufferLayout: GPUVertexBufferLayout = {
+            arrayStride: 8,
+            attributes: [{
+            format: "float32x2",
+            offset: 0,
+            shaderLocation: 0, // Position. Matches @location(0) in the @vertex shader.
+            }],
+        };
+
+        const cellShaderModule = renderer.device.createShaderModule({
+            label: "Cell shader",
+            code: sounddebug,
+        });
+
+        this.pipeline = renderer.device.createRenderPipeline({
+            label: "Cell pipeline",
+            layout: renderer.device.createPipelineLayout({
+                bindGroupLayouts: [this.sceneUniformsBindGroupLayout]
+            }),
+            vertex: { module: cellShaderModule, entryPoint: "vertexMain", buffers: [vertexBufferLayout] },
+            fragment: { module: cellShaderModule, entryPoint: "fragmentMain", targets: [{ format: renderer.canvasFormat }] }
+        });
+
     }
 
     private async simulate(): Promise<void> {
@@ -199,8 +302,33 @@ export class sound2Renderer extends renderer.Renderer {
 
       // TODO: check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
 
-    // draw is called in renderer.ts, is overriden depending on which renderer is toggled
+    // THIS IS ONLY FOR THE DEBUG VIEW, IRRELEVANT TO ACUTALLY SIMULATE
     override draw() {
-        // eventually we probably wanna have some debug view
-    }
+    
+            const encoder = renderer.device.createCommandEncoder();
+            const canvasTextureView = renderer.context.getCurrentTexture().createView();
+    
+            const renderPassDescriptor: GPURenderPassDescriptor = {
+                colorAttachments: [
+                    {
+                    view: canvasTextureView,
+                    clearValue: { r: 0.0, g: 0.0, b: 0.3, a: 1.0 },
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                    },
+                ],
+            };
+    
+            const renderPass  = encoder.beginRenderPass(renderPassDescriptor);
+    
+            renderPass.setPipeline(this.pipeline); 
+            renderPass.setBindGroup(0, this.sceneUniformsBindGroup); // set ur own bind groups
+            renderPass.setVertexBuffer(0, this.vertexBuffer);
+    
+            renderPass.draw(6, this.solver.fdtd.dims[0] * this.solver.fdtd.dims[1]);
+    
+            renderPass.end();
+    
+            renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
+        }
 }
