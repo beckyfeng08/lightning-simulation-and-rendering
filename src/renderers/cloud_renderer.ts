@@ -3,6 +3,7 @@ import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
 import type { SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
+import { LightningBloom } from './lightning_bloom';
 import {createPane} from '../renderer';
 
 
@@ -35,6 +36,9 @@ export class cloudRenderer extends renderer.Renderer {
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
 
+    bloom: LightningBloom;
+    bloomSettings = { strength: 2 };
+
     constructor(stage: Stage) {
         super(stage);
         // needed to add this here so we can access the global time clock in stage
@@ -44,8 +48,10 @@ export class cloudRenderer extends renderer.Renderer {
         this.pane.addInput(this.params, 'clearBlue', {min: 0, max: 1});
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
+        this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
+        lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
         this.lightningDrawing.addControls(lightningControls, true);
 
         // LIGHTNING TEXTURE SETUP
@@ -236,7 +242,10 @@ export class cloudRenderer extends renderer.Renderer {
                 targets: [
                     {
                         format: renderer.canvasFormat,
-                    }
+                    },
+                    { 
+                        format: "rgba16float"  // visible bolt color to the bloom texture
+                    },
                 ]
             },
             primitive: {
@@ -417,6 +426,8 @@ export class cloudRenderer extends renderer.Renderer {
         // Combine pass (including clouds)
         const encoder = renderer.device.createCommandEncoder();
         const canvasTextureView = renderer.context.getCurrentTexture().createView();
+        // another canvas sized texture containing only visible light from the bolts. we will blur and then add it to our original canvas 
+        const bloomTarget = this.bloom.getBoltTarget(renderer.canvas.width, renderer.canvas.height);
 
 
         const renderPassDescriptor: GPURenderPassDescriptor = {
@@ -426,6 +437,11 @@ export class cloudRenderer extends renderer.Renderer {
                 clearValue: { r: 0.0, g: 0.0, b: 0.3, a: 1.0 },
                 loadOp: 'clear',
                 storeOp: 'store',
+                },
+                { 
+                    view: bloomTarget, 
+                    loadOp: 'clear', 
+                    storeOp: 'store' 
                 },
             ],
         };
@@ -439,8 +455,15 @@ export class cloudRenderer extends renderer.Renderer {
         renderPass.draw(3, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
 
         renderPass.end();
+        // we bloom after the cloud pass and add it back to our original img
+        this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
         this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
+    }
+
+    override stop() {
+        super.stop();
+        this.bloom.destroy();
     }
 }

@@ -44,7 +44,13 @@ struct LightningPlayback {
     time: f32,
     disappearAfter: f32,
     stayVisible: f32,
-    padding: f32,
+    fadeDuration: f32,
+};
+
+// NOTE we use a struct so that we can have our pass output 2 outputs that go to diff locations
+struct Output {
+    @location(0) sceneColor: vec4f,
+    @location(1) bloomSource: vec4f,
 };
 
 @group(${bindGroup_uniforms}) @binding(0) var<uniform> cameraUniforms: CameraUniforms;
@@ -409,7 +415,7 @@ fn atmosphere_S( x : vec3f, lightDir : vec3f) -> f32 {
 
 
 @fragment
-fn main(in: FragInput) -> @location(0) vec4<f32> {
+fn main(in: FragInput) -> Output {
 
   let fragPosUV = vec2(in.fragPos.x/cameraUniforms.screenX, in.fragPos.y/cameraUniforms.screenY);
 
@@ -418,19 +424,30 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   let lightningPos = textureSample(lightningPositionTex, lightningPositionTexSampler, fragPosUV);
   let landPos = textureSample(landPositionTex, landPositionTexSampler, fragPosUV);
   var objectColor = vec4f(0.0,0.0,0.0, 0.0); // lightning color
+  var landColor = vec3f(0.0);
   var lightningDist = 9999.0;
   var landDist = 9999.0;
   if(lightningPos.a > 0.0) {
     lightningDist = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
-    maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
+    // we should do this later because now lightning bolts can be transparent. wanna keep raymarching for something opaque
+    //maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
     objectColor = vec4f(1.0,0.8,1.0, 1.0);
   }
   if(landPos.a > 0.0) {
     landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
-    if (landDist < lightningDist) {
-      objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
-    }
+
+    // moved the calc for the ground color below since we might need to combine the ground color with the bolt color
+    //if (landDist < lightningDist) {
+    //  objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
+    //}
     maxRayMarchDistance = min(landDist, maxRayMarchDistance);
+  }
+  let boltInFront = lightningPos.a > 0.0 && lightningDist <= landDist;
+  let boltBrightness = lightningPos.a;
+  if (boltInFront && boltBrightness >= 1.0) {
+    maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
+  } else if (landPos.a > 0.0) {
+    landColor = vec3f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18);
   }
 
   
@@ -478,6 +495,9 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
   var occlusionFactor = 1.0;  // along primary ray
   var accumulatedDensity = 0.0; //used to early terminate ray at max density
+  var capturedBoltForeground = false;
+  var boltForegroundColor = vec3f(0.0);
+  var boltForegroundDensity = 0.0;
   var dx = 0.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
@@ -495,7 +515,14 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       stepFactor = inside_cloud_stepFactor;
       continue;
     }
-    else if (primaryRayCloudSample > 0.0) {
+    // during the fade keep marching behind the bolt so the background fades in
+    if (boltInFront && boltBrightness < 1.0 && !capturedBoltForeground &&
+        distance(currMarchPos, rayOrigin) >= lightningDist) {
+      boltForegroundColor = accumulatedCloudColor;
+      boltForegroundDensity = accumulatedDensity;
+      capturedBoltForeground = true;
+    }
+    if (primaryRayCloudSample > 0.0) {
       // TODO: For each light, do this iteration and add to clouds
 
       // basic lighting for "sun"
@@ -565,6 +592,12 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
             (lightningPlayback.stayVisible == 0.0 && elapsed >= timing.duration + lightningPlayback.disappearAfter)) {
           continue;
         }
+        var lightBrightness = 1.0;
+        let fadeDuration = min(lightningPlayback.fadeDuration, lightningPlayback.disappearAfter);
+        if (lightningPlayback.stayVisible == 0.0 && fadeDuration > 0.0) {
+          let timeLeft = timing.duration + lightningPlayback.disappearAfter - elapsed;
+          lightBrightness = clamp(timeLeft / fadeDuration, 0.0, 1.0);
+        }
 
         // getting the "percentage" of how much the bolt should be revealed
         var progress = 1.0;
@@ -614,8 +647,8 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
 
           // add to total color 
-          // note I also changed it from 0.4 to 0.05 cause it was way 2 bright
-          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05;
+          // just playing around with other colors. get rid of the last one if u want it just white
+          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.2*lightBrightness *vec3f(1.0, 0.8, 1.0);
         }
       }
 
@@ -634,13 +667,21 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
   // occlude sky behind cloud instead of just adding to it
   let cloudOcclusionToSky = (1.0 - (accumulatedDensity/3.0));
-  finalSkyColor = cloudOcclusionToSky*finalSkyColor + accumulatedCloudColor;
-  if(lightningPos.a > 0.0 || landPos.a > 0.0) {
-    let lightningOcclusionFactor = (1.0 - (accumulatedDensity/3.0));
-    finalSkyColor = accumulatedCloudColor + objectColor.xyz*cloudOcclusionToSky;
+  var background = finalSkyColor;
+  if (landPos.a > 0.0) {
+    background = landColor;
   }
-  
+  finalSkyColor = cloudOcclusionToSky * background + accumulatedCloudColor;
+  var bloomSource = vec3f(0.0);
+  if (boltInFront) {
+    let foreground = select(accumulatedCloudColor, boltForegroundColor, capturedBoltForeground);
+    let density = select(accumulatedDensity, boltForegroundDensity, capturedBoltForeground);
+    let boltVisibility = 1.0 - density / 3.0;
+    let boltLight = objectColor.rgb * boltVisibility;
+    finalSkyColor = mix(finalSkyColor, foreground + boltLight, vec3f(boltBrightness));
+    bloomSource = max(boltLight, vec3f(0.0)) * boltBrightness;
+  }
 
-  return vec4(finalSkyColor.xyz, 1.0);
+  return Output(vec4f(finalSkyColor.xyz, 1.0), vec4f(bloomSource, 1.0));
   
 }

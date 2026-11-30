@@ -29,12 +29,16 @@ const lightningSceneBuffers = new LightningSceneBuffers(device);
 const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land, lightningSceneBuffers);
 const secondBolt = addLightningBolt(stage, lightning);
 secondBolt.startPoint.z = -4;
-secondBolt.endPoint.z = -4;
+secondBolt.endPoint.z = -6;
+secondBolt.startPoint.y = -1;
+secondBolt.endPoint.y = -10;
 secondBolt.reveal.appearAt = 1;
 secondBolt.regenerate(secondBolt.params);
 const thirdBolt = addLightningBolt(stage, secondBolt);
 thirdBolt.startPoint.z = 4;
-thirdBolt.endPoint.z = 4;
+thirdBolt.endPoint.z = 7;
+thirdBolt.startPoint.y = -1;
+thirdBolt.endPoint.y = -9;
 thirdBolt.reveal.appearAt = 2;
 thirdBolt.regenerate(thirdBolt.params);
 
@@ -81,7 +85,7 @@ const PARAMS = {
 // Tweakpane: easily adding tweak control for parameters.
 
 // see alltogether_renderer for what to do to add your own ui controls
-const renderParams = {mode: renderModes.lightning};
+const renderParams = {mode: renderModes.cloud};
 const selectorPane = createPane('Renderer');
 selectorPane.addInput(renderParams, 'mode', {options: renderModes}).on('change', (ev) => setRenderer(ev.value));
 

@@ -188,8 +188,8 @@ export class LightningGeneration {
     get thunderSound() { return this.generatedThunderSound; }
 
     params = { ...defaultLightningParameters };
-    startPoint = { x: 0, y: 5, z: 0 };
-    endPoint = { x: 0, y: -5, z: 0 };
+    startPoint = { x: 0, y: 2, z: 0 };
+    endPoint = { x: 0, y: -15, z: 0 };
 
     private pointTuple(point: { x: number; y: number; z: number }): [number, number, number] {
         return [point.x, point.y, point.z];
@@ -558,6 +558,13 @@ export class LightningGeneration {
 const boltRecordBytes = 16;
 const pointsPerBolt = maxNodes;
 
+export function lightningBrightness(elapsed: number, timing: Stage['lightningTiming']) {
+    const fadeDuration = Math.min(timing.fadeDuration, timing.disappearAfter);
+    if (timing.stayVisible || fadeDuration <= 0) return 1;
+    const timeLeft = timing.revealDuration + timing.disappearAfter - elapsed;
+    return Math.max(0, Math.min(1, timeLeft / fadeDuration));
+}
+
 export interface SharedLightningBuffers {
     positions: GPUBuffer;
     timing: GPUBuffer;
@@ -610,7 +617,8 @@ export class LightningSceneBuffers {
     }
 
     update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
-        playbackTime: number, { revealDuration: duration, disappearAfter, stayVisible }: Stage['lightningTiming']) {
+        playbackTime: number, timing: Stage['lightningTiming']) {
+        const { revealDuration: duration, disappearAfter, stayVisible, fadeDuration } = timing;
         const device = this.device;
         const buffers = this.getBuffers(bolts.length);
         const summary = this.cloudSummaryPipeline ??= createLightningPipeline(device, 'summarizeCloudBolt');
@@ -647,7 +655,8 @@ export class LightningSceneBuffers {
                     device.queue.writeBuffer(buffers.timing, recordOffset, new Float32Array([appearAt, duration]));
                 }
             }
-            bolt.updateReveal(deltaTime, duration, playbackTime - appearAt);
+            const elapsed = playbackTime - appearAt;
+            bolt.updateReveal(deltaTime, duration, elapsed, lightningBrightness(elapsed, timing));
             const ready = bolt.revealReady;
             if (previous?.ready !== ready) {
                 device.queue.writeBuffer(buffers.timing, recordOffset + 12, new Float32Array([Number(ready)]));
@@ -661,7 +670,7 @@ export class LightningSceneBuffers {
             this.cloudBoltRecords.length = boltCount;
         }
         device.queue.writeBuffer(buffers.playback, 0,
-            new Float32Array([playbackTime, disappearAfter, Number(stayVisible), 0]));
+            new Float32Array([playbackTime, disappearAfter, Number(stayVisible), fadeDuration]));
         return buffers;
     }
 }

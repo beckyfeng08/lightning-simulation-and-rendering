@@ -1,18 +1,17 @@
 import * as renderer from '../renderer';
 import { Stage } from '../stage/stage';
-import { LightningGeneration, addLightningBolt, removeLightningBolt } from '../lightning/lightning_generation';
+import { LightningGeneration, addLightningBolt, lightningBrightness, removeLightningBolt } from '../lightning/lightning_generation';
 import { Pane } from 'tweakpane';
 import { FolderApi } from '@tweakpane/core';
 import lightningVertexShader from '../shaders/lightning.vert.wgsl';
 import lightningFragmentShader from '../shaders/lightning.frag.wgsl';
-import { LightningBloom, lightningColorFormat } from './lightning_bloom';
+import { LightningBloom } from './lightning_bloom';
 
 export class lightningRenderer extends renderer.Renderer {
 
     private stage: Stage;
     private bloom: LightningBloom;
     private bloomSettings = { strength: 2 };
-    private fadeSettings = { duration: 0.5 };
     lightningDrawing: LightningDrawing;
 
     constructor(stage: Stage) {
@@ -23,7 +22,6 @@ export class lightningRenderer extends renderer.Renderer {
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat);
         this.pane = renderer.createPane('Lightning Bolt');
         this.pane.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-        this.pane.addInput(this.fadeSettings, 'duration', { label: 'Fade duration (s)', min: 0, step: 0.1 });
         this.lightningDrawing.addControls(this.pane, true);
     }
 
@@ -45,16 +43,10 @@ export class lightningRenderer extends renderer.Renderer {
         };
 
         const timing = this.stage.lightningTiming;
-        const fadeDuration = Math.min(this.fadeSettings.duration, timing.disappearAfter);
         for (const bolt of this.stage.lightningBolts) {
             bolt.compute(encoder);
             const revealTime = this.stage.lightningPlaybackTime - bolt.reveal.appearAt;
-            let brightness = 1;
-            if (!timing.stayVisible && fadeDuration > 0) {
-                const timeLeft = timing.revealDuration + timing.disappearAfter - revealTime;
-                brightness = Math.max(0, Math.min(1, timeLeft / fadeDuration));
-            }
-            bolt.updateReveal(this.dt, timing.revealDuration, revealTime, brightness);
+            bolt.updateReveal(this.dt, timing.revealDuration, revealTime, lightningBrightness(revealTime, timing));
         }
 
         const renderPass = encoder.beginRenderPass(renderPassDescriptor);
@@ -163,7 +155,7 @@ export class LightningDrawing {
             fragment: {
                 module: fragmentModule,
                 entryPoint: drawColor ? 'boltColor' : 'main',
-                targets: [{ format: drawColor ? lightningColorFormat : renderer.canvasFormat }],
+                targets: [{ format: drawColor ? "rgba16float" : renderer.canvasFormat }],
             },
             primitive: {
                 topology: 'triangle-list',
@@ -203,6 +195,7 @@ export class LightningDrawing {
                 this.stage.lightningPlaybackTime = 0;
             });
             const stayVisible = timingControls.addInput(timing, 'stayVisible', { label: 'Stay visible' });
+            timingControls.addInput(timing, 'fadeDuration', { label: 'Fade duration (s)', min: 0, step: 0.1 });
             const disappearAfter = timingControls.addInput(timing, 'disappearAfter', {
                 label: 'Disappear after reveal (s)', min: 0, step: 0.1,
             });
