@@ -93,6 +93,7 @@ export abstract class Renderer {
     protected cloud_precomputation: Cloud_Precomputation;
     protected land: Land_Precomputation;
     protected lightGrid_precomputation: LightGrid_Precomputation;
+    protected usesLightGrid = true;
     protected pane?: Pane;
 
     protected prevTime: number = 0;
@@ -126,7 +127,7 @@ export abstract class Renderer {
         // added this for sound me thinks rebecca? 
         this.dt = deltaTime;
         this.camera.onFrame(deltaTime);
-        this.lightGrid_precomputation.onFrame(time);
+        if (this.usesLightGrid) this.lightGrid_precomputation.onFrame(time);
         
 
         this.draw();

@@ -188,8 +188,8 @@ export class LightningGeneration {
     get thunderSound() { return this.generatedThunderSound; }
 
     params = { ...defaultLightningParameters };
-    startPoint = { x: 0, y: 2, z: 0 };
-    endPoint = { x: 0, y: -15, z: 0 };
+    startPoint = { x: 0, y: 4.5, z: 0 };
+    endPoint = { x: 0, y: 0, z: 0 };
 
     private pointTuple(point: { x: number; y: number; z: number }): [number, number, number] {
         return [point.x, point.y, point.z];
@@ -559,10 +559,9 @@ const boltRecordBytes = 16;
 const pointsPerBolt = maxNodes;
 
 export function lightningBrightness(elapsed: number, timing: Stage['lightningTiming']) {
-    const fadeDuration = Math.min(timing.fadeDuration, timing.disappearAfter);
-    if (timing.stayVisible || fadeDuration <= 0) return 1;
+    if (timing.stayVisible || timing.disappearAfter <= 0) return 1;
     const timeLeft = timing.revealDuration + timing.disappearAfter - elapsed;
-    return Math.max(0, Math.min(1, timeLeft / fadeDuration));
+    return Math.max(0, Math.min(1, timeLeft / timing.disappearAfter));
 }
 
 export interface SharedLightningBuffers {
@@ -618,7 +617,7 @@ export class LightningSceneBuffers {
 
     update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
         playbackTime: number, timing: Stage['lightningTiming']) {
-        const { revealDuration: duration, disappearAfter, stayVisible, fadeDuration } = timing;
+        const { revealDuration: duration, disappearAfter, stayVisible } = timing;
         const device = this.device;
         const buffers = this.getBuffers(bolts.length);
         const summary = this.cloudSummaryPipeline ??= createLightningPipeline(device, 'summarizeCloudBolt');
@@ -670,7 +669,7 @@ export class LightningSceneBuffers {
             this.cloudBoltRecords.length = boltCount;
         }
         device.queue.writeBuffer(buffers.playback, 0,
-            new Float32Array([playbackTime, disappearAfter, Number(stayVisible), fadeDuration]));
+            new Float32Array([playbackTime, disappearAfter, Number(stayVisible), 0]));
         return buffers;
     }
 }

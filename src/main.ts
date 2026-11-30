@@ -43,19 +43,32 @@ thirdBolt.reveal.appearAt = 2;
 thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
+let currentMode: string | undefined;
 
 const renderModes = { all: 'all',
-    cloud: 'cloud', lightning: 'lightning', sound: 'sound', sound2: 'sound2'
+    Animation: 'cloud', Editing: 'lightning', Lightning: 'lightning-only', sound: 'sound', sound2: 'sound2'
 };
 
-function setRenderer(mode: string) {
+function setRenderer(mode: string, startPlayback = false) {
+    if (mode === currentMode) return;
     renderer?.stop();
+    currentMode = mode;
 
     switch (mode) {
-        case renderModes.cloud:
-            renderer = new cloudRenderer(stage);
+        case renderModes.Animation:
+            renderer = new cloudRenderer(stage, () => {
+                stage.lightningPlaybackTime = 0;
+                setRenderer(renderModes.Editing);
+            }, { waitForBolts: startPlayback });
             break;
-        case renderModes.lightning:
+        case renderModes.Editing:
+            renderer = new cloudRenderer(stage, () => {
+                stage.lightningPlaybackTime = 0;
+                setRenderer(renderModes.Animation, true);
+            }, { editing: true });
+            break;
+        case renderModes.Lightning:
+            stage.lightningPlaybackTime = 0;
             renderer = new lightningRenderer(stage);
             break;
         case renderModes.sound:
@@ -67,11 +80,13 @@ function setRenderer(mode: string) {
         case renderModes.all:
             renderer = new allRenderer(stage);
     }
+    renderParams.mode = mode;
+    rendererModeInput.refresh();
 }
 
 // Tweakpane: easily adding tweak control for parameters.
 const PARAMS = {
-    mode: renderModes.cloud,
+    mode: renderModes.Animation,
     level: 0,
     name: 'Test',
     active: true,
@@ -85,8 +100,9 @@ const PARAMS = {
 // Tweakpane: easily adding tweak control for parameters.
 
 // see alltogether_renderer for what to do to add your own ui controls
-const renderParams = {mode: renderModes.cloud};
+const renderParams = {mode: renderModes.Lightning};
 const selectorPane = createPane('Renderer');
-selectorPane.addInput(renderParams, 'mode', {options: renderModes}).on('change', (ev) => setRenderer(ev.value));
+const rendererModeInput = selectorPane.addInput(renderParams, 'mode', {options: renderModes});
+rendererModeInput.on('change', (ev) => setRenderer(ev.value));
 
 setRenderer(renderParams.mode);

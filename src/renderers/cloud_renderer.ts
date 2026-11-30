@@ -3,6 +3,7 @@ import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
 import type { SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
+import { BoltGizmos } from './bolt_gizmos';
 import { LightningBloom } from './lightning_bloom';
 import {createPane} from '../renderer';
 
@@ -42,22 +43,49 @@ export class cloudRenderer extends renderer.Renderer {
 
     bloom: LightningBloom;
     bloomSettings = { strength: 2 };
+    private editing: boolean;
+    private waitingForBolts: boolean;
+    private boltGizmos?: BoltGizmos;
 
-    constructor(stage: Stage) {
+    constructor(stage: Stage, onNavigate: () => void, { editing = false, waitForBolts = false } = {}) {
         super(stage);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
+        this.editing = editing;
+        this.waitingForBolts = waitForBolts;
+        this.usesLightGrid = !editing;
 
-        this.pane = createPane('Cloud Renderer');
+        this.pane = createPane(editing ? 'Editing' : 'Animation');
+        this.pane.addButton({ title: editing ? 'Animate' : 'Back to editing' }).on('click', () => {
+            if (editing) {
+                for (const bolt of stage.lightningBolts) {
+                    try {
+                        bolt.regenerate(bolt.params);
+                    } catch (error) {
+                        bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
+                        return;
+                    }
+                }
+            }
+            onNavigate();
+        });
         this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
-        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity)); 
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => {
+            this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity);
+        });
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
         lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-        this.lightningDrawing.addControls(lightningControls, true);
+        this.lightningDrawing.addControls(lightningControls, true, !editing);
+        if (editing) {
+            this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
+                this.camera, () => this.pane?.refresh(), bolt => {
+                    if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
+                });
+        }
 
         // LIGHTNING TEXTURE SETUP
         this.lightningPositionTexture = renderer.device.createTexture({
@@ -276,6 +304,7 @@ export class cloudRenderer extends renderer.Renderer {
                     code: shaders.volumetricFragWGSL,
                 }),
                 entryPoint: 'main',
+                constants: { editingPreview: Number(editing) },
                 targets: [
                     {
                         format: renderer.canvasFormat,
@@ -381,8 +410,22 @@ export class cloudRenderer extends renderer.Renderer {
         };
 
         //adding in timing
-        const playbackTime = this.stage.lightningPlaybackTime;
-        const buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+        if (this.waitingForBolts && this.stage.lightningBolts.every(bolt =>
+            bolt.revealReady || bolt.debugInfo.status === 'Generation readback failed')) {
+            this.waitingForBolts = false;
+        }
+        // Generate and read back pending bolts before the playback timeline begins.
+        const playbackTime = this.waitingForBolts ? -1 : this.stage.lightningPlaybackTime;
+        let buffers = this.lightningList;
+        if (this.editing) {
+            const duration = this.stage.lightningTiming.revealDuration;
+            for (const bolt of this.stage.lightningBolts) {
+                bolt.compute(encoderLightning);
+                bolt.updateReveal(this.dt, duration, duration);
+            }
+        } else {
+            buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+        }
         // if we add more bolts, the buffer sizes change so we need to reallocate.
         if (this.lightningList !== buffers) {
             this.lightningList = buffers;
@@ -423,7 +466,7 @@ export class cloudRenderer extends renderer.Renderer {
         }
         const renderPassLightning  = encoderLightning.beginRenderPass(renderPassDescriptorLightning);
         //I need to pass in the timing here
-        this.lightningDrawing.render(renderPassLightning, playbackTime);
+        this.lightningDrawing.render(renderPassLightning, this.editing ? undefined : playbackTime);
 
         renderPassLightning.end();
 
@@ -503,13 +546,17 @@ export class cloudRenderer extends renderer.Renderer {
         renderPass.end();
         // we bloom after the cloud pass and add it back to our original img
         this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
+        this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
-        this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
+        if (!this.editing && !this.waitingForBolts) {
+            this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
+        }
     }
 
     override stop() {
         super.stop();
+        this.boltGizmos?.destroy();
         this.bloom.destroy();
     }
 }

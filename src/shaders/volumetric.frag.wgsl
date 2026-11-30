@@ -46,7 +46,7 @@ struct LightningPlayback {
     time: f32,
     disappearAfter: f32,
     stayVisible: f32,
-    fadeDuration: f32,
+    padding: f32,
 };
 
 // NOTE we use a struct so that we can have our pass output 2 outputs that go to diff locations
@@ -421,12 +421,14 @@ fn atmosphere_S( x : vec3f, lightDir : vec3f) -> f32 {
 } 
 
 
+override editingPreview: u32 = 0u;
+
 @fragment
 fn main(in: FragInput) -> Output {
 
   let fragPosUV = vec2(in.fragPos.x/cameraUniforms.screenX, in.fragPos.y/cameraUniforms.screenY);
 
-  var maxRayMarchDistance = 30.0;
+  var maxRayMarchDistance = 50.0;
 
   let lightPos = vec3(0.0, 25.0,0.0);
 
@@ -465,6 +467,10 @@ fn main(in: FragInput) -> Output {
   // adaptive ray marching variables
   var outside_cloud_stepFactor = 0.04;
   var inside_cloud_stepFactor = 0.02;
+  if (editingPreview != 0u) {
+    outside_cloud_stepFactor = 0.2;
+    inside_cloud_stepFactor = 0.2;
+  }
 
   let rayOrigin = cameraUniforms.cameraPos.xyz;
   let rayDir = normalize(in.vertPos.xyz - rayOrigin).xyz;
@@ -506,7 +512,7 @@ fn main(in: FragInput) -> Output {
   var capturedBoltForeground = false;
   var boltForegroundColor = vec3f(0.0);
   var boltForegroundDensity = 0.0;
-  var dx = 3.9; // cloud density (uniform across cloud for now)
+  var dx = 0.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
   var css = vec3(0.9, 0.9, 0.9); // cloud base color
@@ -530,7 +536,12 @@ fn main(in: FragInput) -> Output {
       boltForegroundDensity = accumulatedDensity;
       capturedBoltForeground = true;
     }
-    if (primaryRayCloudSample > 0.0) {
+    if (primaryRayCloudSample > 0.0 && editingPreview != 0u) {
+      // Editing uses the same density field with a fixed cloud color.
+      let transmittance = exp(-dx * lg);
+      accumulatedCloudColor += vec3f(0.44, 0.50, 0.59) * occlusionFactor * (1.0 - transmittance);
+      occlusionFactor *= transmittance;
+    } else if (primaryRayCloudSample > 0.0) {
       // TODO: For each light, do this iteration and add to clouds
 
       // basic lighting for "sun"
@@ -601,10 +612,9 @@ fn main(in: FragInput) -> Output {
           continue;
         }
         var lightBrightness = 1.0;
-        let fadeDuration = min(lightningPlayback.fadeDuration, lightningPlayback.disappearAfter);
-        if (lightningPlayback.stayVisible == 0.0 && fadeDuration > 0.0) {
+        if (lightningPlayback.stayVisible == 0.0 && lightningPlayback.disappearAfter > 0.0) {
           let timeLeft = timing.duration + lightningPlayback.disappearAfter - elapsed;
-          lightBrightness = clamp(timeLeft / fadeDuration, 0.0, 1.0);
+          lightBrightness = clamp(timeLeft / lightningPlayback.disappearAfter, 0.0, 1.0);
         }
 
         // getting the "percentage" of how much the bolt should be revealed
@@ -656,11 +666,14 @@ fn main(in: FragInput) -> Output {
 
           // add to total color 
           // just playing around with other colors. get rid of the last one if u want it just white
-          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.2*lightBrightness *vec3f(1.0, 0.8, 1.0);
+          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05*lightBrightness *vec3f(1.0, 0.8, 1.0);
         }
       }
 
 
+    }
+
+    if (primaryRayCloudSample > 0.0) {
       // early ray termination if max density reached
       // COMMENT OUT BELOW TO REMOVE EARLY RAY TERMINATION
       accumulatedDensity += dx *lg;

@@ -52,6 +52,7 @@ export class lightningRenderer extends renderer.Renderer {
         const renderPass = encoder.beginRenderPass(renderPassDescriptor);
         this.lightningDrawing.render(renderPass, this.stage.lightningPlaybackTime);
         renderPass.end();
+
         this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
 
         renderer.device.queue.submit([encoder.finish()]);
@@ -75,6 +76,16 @@ export class LightningDrawing {
     private stage: Stage;
     private lightningDrawLayout: GPUBindGroupLayout;
     private boltBindGroups = new Map<LightningGeneration, GPUBindGroup>();
+
+    get selectedBolt() { return this.generation; }
+
+    regenerateBolt(bolt = this.generation) {
+        try {
+            bolt.regenerate(bolt.params);
+        } catch (error) {
+            bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
+        }
+    }
 
     constructor(stage: Stage, generation: LightningGeneration, drawColor = false) {
         this.generation = generation;
@@ -184,18 +195,19 @@ export class LightningDrawing {
         });
     }
 
-    addControls(pane: Pane | FolderApi, showAppearControl = false) {
+    addControls(pane: Pane | FolderApi, showAppearControl = false, showReplay = true) {
         const timing = this.stage.lightningTiming;
         const timingControls = pane.addFolder({ title: 'Animation timing (all bolts)' });
         timingControls.addInput(timing, 'revealDuration', {
             label: 'Reveal duration (s)', min: 0, max: 10, step: 0.1,
         });
         if (showAppearControl) {
-            pane.addButton({ title: 'Replay' }).on('click', () => {
-                this.stage.lightningPlaybackTime = 0;
-            });
+            if (showReplay) {
+                pane.addButton({ title: 'Replay' }).on('click', () => {
+                    this.stage.lightningPlaybackTime = 0;
+                });
+            }
             const stayVisible = timingControls.addInput(timing, 'stayVisible', { label: 'Stay visible' });
-            timingControls.addInput(timing, 'fadeDuration', { label: 'Fade duration (s)', min: 0, step: 0.1 });
             const disappearAfter = timingControls.addInput(timing, 'disappearAfter', {
                 label: 'Disappear after reveal (s)', min: 0, step: 0.1,
             });
@@ -255,13 +267,7 @@ export class LightningDrawing {
         const placement = pane.addFolder({ title: 'World positions', expanded: false });
         placement.addInput(this.generation, 'startPoint', { label: 'Start', x: { step: 0.1 }, y: { step: 0.1 }, z: { step: 0.1 } });
         placement.addInput(this.generation, 'endPoint', { label: 'End', x: { step: 0.1 }, y: { step: 0.1 }, z: { step: 0.1 } });
-        const regenerate = () => {
-            try {
-                this.generation.regenerate(this.generation.params);
-            } catch (error) {
-                this.generation.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
-            }
-        };
+        const regenerate = () => this.regenerateBolt();
         const seedInput = pane.addInput(this.generation.params, 'seed', {
             label: 'Seed', min: 0, max: 4294967295, step: 1,
         });
@@ -323,7 +329,7 @@ export class LightningDrawing {
                 tertiaryMinimum.refresh();
             }
         });
-        pane.addButton({ title: 'Regenerate Bolt (apply settings)' })
+        pane.addButton({ title: 'Generate bolt' })
             .on('click', regenerate);
         pane.addButton({ title: 'New random seed + regenerate' }).on('click', () => {
             this.generation.params.seed = crypto.getRandomValues(new Uint32Array(1))[0];

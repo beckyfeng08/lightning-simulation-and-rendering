@@ -15,7 +15,7 @@ export class Stage {
     readonly lightningBolts: LightningGeneration[];
 
     // for animating lightning
-    readonly lightningTiming = { revealDuration: 2, disappearAfter: 2, stayVisible: false, fadeDuration: 0.5 };
+    readonly lightningTiming = { revealDuration: 2, disappearAfter: 2, stayVisible: false };
     lightningPlaybackTime = 0;
     isLightningVisible(revealTime: number) {
         const { revealDuration, disappearAfter, stayVisible } = this.lightningTiming;
