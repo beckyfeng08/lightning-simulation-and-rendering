@@ -9,8 +9,9 @@ export class LightGrid_Precomputation {
     private camera: Camera;
     private cloud_precomputation: Cloud_Precomputation;
 
-    static readonly textureRowSize = 200;
-    static readonly totalTextureElements = LightGrid_Precomputation.textureRowSize*LightGrid_Precomputation.textureRowSize*LightGrid_Precomputation.textureRowSize;
+    static readonly textureRowSize = 400;
+    static readonly textureRowSizeY = 50; // y row length
+    static readonly totalTextureElements = LightGrid_Precomputation.textureRowSize*LightGrid_Precomputation.textureRowSizeY*LightGrid_Precomputation.textureRowSize;
 
     lightGridTextureArray = new Float32Array(LightGrid_Precomputation.totalTextureElements);
     lightGridTextureStorageBuffer: GPUBuffer;
@@ -100,6 +101,7 @@ export class LightGrid_Precomputation {
     updateLightGridTextureSetUniformNumElements() {
         device.queue.writeBuffer(this.lightGridTextureStorageBuffer, 0, new Uint32Array([LightGrid_Precomputation.totalTextureElements]));
         device.queue.writeBuffer(this.lightGridTextureStorageBuffer, 4, new Uint32Array([LightGrid_Precomputation.textureRowSize]));
+        device.queue.writeBuffer(this.lightGridTextureStorageBuffer, 8, new Uint32Array([LightGrid_Precomputation.textureRowSizeY]));
     }
 
     onFrame(time: number) {

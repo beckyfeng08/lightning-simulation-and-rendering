@@ -6,14 +6,16 @@ import { Camera } from "./camera";
 
 export class Cloud_Precomputation {
     private camera: Camera;
-
-    static readonly textureRowSize = 200;
-    static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSize;
+s
+    static readonly textureRowSize = 400; // x and z row length
+    static readonly textureRowSizeY = 50; // y row length
+    static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSizeY*Cloud_Precomputation.textureRowSize;
 
     cloudTextureArray = new Float32Array(Cloud_Precomputation.totalTextureElements);
     cloudTextureStorageBuffer: GPUBuffer;
 
     timeUniformBuffer: GPUBuffer;
+    cloudDensityUniformBuffer: GPUBuffer;
 
     createCloudTextureComputeBindGroupLayout: GPUBindGroupLayout;
     createCloudTextureComputeBindGroup: GPUBindGroup;
@@ -36,6 +38,12 @@ export class Cloud_Precomputation {
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         });
 
+        this.cloudDensityUniformBuffer = device.createBuffer({
+            label: "cloud density uniform",
+            size: 4,
+            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+        });
+
         this.createCloudTextureComputeBindGroupLayout = device.createBindGroupLayout({
             label: "cloud texture compute bind group layout",
             entries: [
@@ -46,6 +54,11 @@ export class Cloud_Precomputation {
                 },
                 { // time
                     binding: 1,
+                    visibility: GPUShaderStage.COMPUTE,
+                    buffer: { type: "uniform" }
+                },
+                { // cloud density
+                    binding: 2,
                     visibility: GPUShaderStage.COMPUTE,
                     buffer: { type: "uniform" }
                 }
@@ -63,6 +76,10 @@ export class Cloud_Precomputation {
                 {
                     binding: 1,
                     resource: { buffer: this.timeUniformBuffer }
+                },
+                {
+                    binding: 2,
+                    resource: { buffer: this.cloudDensityUniformBuffer }
                 }
             ]
         });
@@ -86,12 +103,14 @@ export class Cloud_Precomputation {
     }
 
     updateCloudTextureSetUniformNumElements() {
-        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 0, new Uint32Array([Cloud_Precomputation.totalTextureElements]));
-        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 4, new Uint32Array([Cloud_Precomputation.textureRowSize]));
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 0, new Uint32Array([Cloud_Precomputation.totalTextureElements]));  // num elements
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 4, new Uint32Array([Cloud_Precomputation.textureRowSize]));        // row size x and z
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 8, new Uint32Array([Cloud_Precomputation.textureRowSizeY]));        // row size y
     }
 
-    onFrame(time: number) {
+    onFrame(time: number, cloudDensity: number) {
         device.queue.writeBuffer(this.timeUniformBuffer, 0, new Float32Array([time]));
+        device.queue.writeBuffer(this.cloudDensityUniformBuffer, 0, new Float32Array([cloudDensity]));
 
         const encoder = device.createCommandEncoder();
 

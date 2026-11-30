@@ -95,7 +95,7 @@ export abstract class Renderer {
     protected lightGrid_precomputation: LightGrid_Precomputation;
     protected pane?: Pane;
 
-    private prevTime: number = 0;
+    protected prevTime: number = 0;
     protected dt:  number = 0;
     private frameRequestId: number;
 
@@ -107,7 +107,7 @@ export abstract class Renderer {
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
         this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
-        this.cloud_precomputation.onFrame(0.0);
+        this.cloud_precomputation.onFrame(0.0, 0.7);
     }
 
     stop(): void {

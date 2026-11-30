@@ -25,13 +25,17 @@ export class cloudRenderer extends renderer.Renderer {
     landPositionTextureView: GPUTextureView;
     landPositionTextureSampler: GPUSampler;
 
+    landColorTexture: GPUTexture;
+    landColorTextureView: GPUTextureView;
+    landColorTextureSampler: GPUSampler;
+
     landDepthTexture: GPUTexture;
     landDepthTextureView: GPUTextureView;
 
     lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
-    params = { clearBlue: 0.3 };
+    params = { cloudDensity: 0.7 };
 
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
@@ -45,7 +49,8 @@ export class cloudRenderer extends renderer.Renderer {
         this.stage = stage;
 
         this.pane = createPane('Cloud Renderer');
-        this.pane.addInput(this.params, 'clearBlue', {min: 0, max: 1});
+        this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity)); 
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
@@ -84,6 +89,20 @@ export class cloudRenderer extends renderer.Renderer {
             mipmapFilter: "linear"
         });
 
+        this.landColorTexture = renderer.device.createTexture({
+            size: [renderer.canvas.width, renderer.canvas.height],
+            format: "rgba16float",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        this.landColorTextureView = this.landColorTexture.createView();
+        this.landColorTextureSampler = renderer.device.createSampler({
+            addressModeU: "clamp-to-edge",
+            addressModeV: "clamp-to-edge",
+            magFilter: "linear",
+            minFilter:"linear",
+            mipmapFilter: "linear"
+        });
+
         this.landDepthTexture = renderer.device.createTexture({
             size: [renderer.canvas.width, renderer.canvas.height],
             format: "depth24plus",
@@ -113,6 +132,16 @@ export class cloudRenderer extends renderer.Renderer {
                     binding: 3,
                     visibility: GPUShaderStage.FRAGMENT,
                     sampler: {}
+                },
+                { // land color 
+                    binding: 4,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    texture: {}
+                },
+                { // land color sampler
+                    binding: 5,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    sampler: {}
                 }
             ]
         });
@@ -136,6 +165,14 @@ export class cloudRenderer extends renderer.Renderer {
                 {
                     binding: 3,
                     resource: this.landPositionTextureSampler
+                },
+                {
+                    binding: 4,
+                    resource: this.landColorTextureView
+                },
+                {
+                    binding: 5,
+                    resource: this.landColorTextureSampler
                 }
             ]
         });
@@ -314,6 +351,9 @@ export class cloudRenderer extends renderer.Renderer {
                 targets: [
                     {
                         format: "rgba16float",
+                    },
+                    {
+                        format: "rgba16float",
                     }
                 ]
             },
@@ -399,10 +439,16 @@ export class cloudRenderer extends renderer.Renderer {
         const landRenderPassDescriptor: GPURenderPassDescriptor = {
             colorAttachments: [
                 {
-                view: this.landPositionTextureView,
-                clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
-                loadOp: 'clear',
-                storeOp: 'store',
+                    view: this.landPositionTextureView,
+                    clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                },
+                {
+                    view: this.landColorTexture,
+                    clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                    loadOp: 'clear',
+                    storeOp: 'store',
                 },
             ],
             depthStencilAttachment: {

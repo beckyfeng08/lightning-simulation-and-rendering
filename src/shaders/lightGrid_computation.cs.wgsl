@@ -1,12 +1,14 @@
 struct CloudTextureSet {
     numElements: u32,
     rowSize: u32,
+    rowSizeY: u32,
     cloudTexture: array<f32>
 }
 
 struct LightTextureSet {
     numElements: u32,
     rowSize: u32,
+    rowSizeY: u32,
     cloudTexture: array<f32>
 }
 
@@ -22,16 +24,17 @@ struct LightningBoltPoints {
 
 
 fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
-  return i32(floor(pos.x) + floor(pos.y)*f32(cloudTextureSet.rowSize) + (floor(pos.z)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSize) % f32(cloudTextureSet.rowSize*cloudTextureSet.rowSize*cloudTextureSet.rowSize)));
+  return i32(floor(pos.x) + floor(pos.y)*f32(cloudTextureSet.rowSize) + (floor(pos.z)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY) % f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY*cloudTextureSet.rowSize)));
 }
 
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
-  var factoredPos = pos*12.0;
-  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRow), floor(factoredPos.z+halfRow));
+  var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
+  var factoredPos = pos*28.0;
+  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
-  if(flooredPos.x > f32(cloudTextureSet.rowSize) || flooredPos.y > f32(cloudTextureSet.rowSize) || flooredPos.z > f32(cloudTextureSet.rowSize) ||
+  if(flooredPos.x > f32(cloudTextureSet.rowSize) || flooredPos.y > f32(cloudTextureSet.rowSizeY) || flooredPos.z > f32(cloudTextureSet.rowSize) ||
   flooredPos.x < 0.0 || flooredPos.y < 0.0 || flooredPos.z < 0.0) {
     return 0.0;
   }
@@ -69,8 +72,8 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
-    let maxY = 7.0;
-    let maxX = 7.0;
+    let maxY = 1.0;
+    let maxX = 100.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -98,13 +101,14 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
 
 
     let x = cloudTexElementIdx % lightGridTextureSet.rowSize;
-    let y = floor(f32((cloudTexElementIdx/lightGridTextureSet.rowSize)% lightGridTextureSet.rowSize));
-    let z = floor(f32(cloudTexElementIdx/(lightGridTextureSet.rowSize*lightGridTextureSet.rowSize)));
+    let y = floor(f32((cloudTexElementIdx/lightGridTextureSet.rowSize)% lightGridTextureSet.rowSizeY));
+    let z = floor(f32(cloudTexElementIdx/(lightGridTextureSet.rowSize*lightGridTextureSet.rowSizeY)));
     let position = vec3(f32(x),f32(y),f32(z));
 
     // XYZ that raycaster will be using
     var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
-    var possibleNegativePos = vec3(position.x - halfRow, position.y - halfRow, position.z - halfRow);
+    var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
+    var possibleNegativePos = vec3(position.x - halfRow, position.y - halfRowY, position.z - halfRow);
     var unfactoredPos = possibleNegativePos / 14.0;
 
 
@@ -121,7 +125,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
 
     var occlusionFactor = 1.0;  // along primary ray
     var accumulatedDensity = 0.0; //used to early terminate ray at max density
-    var dx = 0.9; // cloud density (uniform across cloud for now)
+    var dx = 3.9; // cloud density (uniform across cloud for now)
     var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
     var currMarchPos_ShadowRay = unfactoredPos;
