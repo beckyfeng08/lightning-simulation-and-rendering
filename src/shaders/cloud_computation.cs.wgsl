@@ -1,6 +1,7 @@
 struct CloudTextureSet {
     numElements: u32,
     rowSize: u32,
+    rowSizeY: u32,
     cloudTexture: array<f32>
 }
 
@@ -192,8 +193,8 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     let scaledTime = time / 5000.f;
 
     let x = cloudTexElementIdx % cloudTextureSet.rowSize;
-    let y = floor(f32((cloudTexElementIdx/cloudTextureSet.rowSize)% cloudTextureSet.rowSize));
-    let z = floor(f32(cloudTexElementIdx/(cloudTextureSet.rowSize*cloudTextureSet.rowSize)));
+    let y = floor(f32((cloudTexElementIdx/cloudTextureSet.rowSize)% cloudTextureSet.rowSizeY));
+    let z = floor(f32(cloudTexElementIdx/(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY)));
     let position = vec3(f32(x),f32(y),f32(z));
 
     var worley = WorleyNoise3D(position.xyz /1.0, 0.1);

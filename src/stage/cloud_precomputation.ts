@@ -6,9 +6,10 @@ import { Camera } from "./camera";
 
 export class Cloud_Precomputation {
     private camera: Camera;
-
-    static readonly textureRowSize = 200;
-    static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSize;
+s
+    static readonly textureRowSize = 400; // x and z row length
+    static readonly textureRowSizeY = 50; // y row length
+    static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSizeY*Cloud_Precomputation.textureRowSize;
 
     cloudTextureArray = new Float32Array(Cloud_Precomputation.totalTextureElements);
     cloudTextureStorageBuffer: GPUBuffer;
@@ -86,8 +87,9 @@ export class Cloud_Precomputation {
     }
 
     updateCloudTextureSetUniformNumElements() {
-        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 0, new Uint32Array([Cloud_Precomputation.totalTextureElements]));
-        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 4, new Uint32Array([Cloud_Precomputation.textureRowSize]));
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 0, new Uint32Array([Cloud_Precomputation.totalTextureElements]));  // num elements
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 4, new Uint32Array([Cloud_Precomputation.textureRowSize]));        // row size x and z
+        device.queue.writeBuffer(this.cloudTextureStorageBuffer, 8, new Uint32Array([Cloud_Precomputation.textureRowSizeY]));        // row size y
     }
 
     onFrame(time: number) {
