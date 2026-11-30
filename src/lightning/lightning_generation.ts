@@ -499,7 +499,8 @@ export class LightningGeneration {
             const values = new Float32Array(data);
             const status = integers[1];
             this.maximumDepth = integers[3];
-            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes, this.reveal.appearAt,
+            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes, 
+                // this.reveal.appearAt,
                 this.thunderTiming.duration, this.maximumDepth);
             Object.assign(this.debugInfo, {
                 nodeCount: integers[0],

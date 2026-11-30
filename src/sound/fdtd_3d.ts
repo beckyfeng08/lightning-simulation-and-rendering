@@ -365,7 +365,7 @@ export class FDTD_3D extends FDTD {
         return data;
     }
    
-    override inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void {
+    override inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Float32Array): void {
 
         // error handling
         const n = pressures.length;
@@ -385,7 +385,7 @@ export class FDTD_3D extends FDTD {
             this.sources_intcast[write_i + 2] = positions[3 * i + 2];
 
             this.sources_floatcast[write_i + 3] = pressures[i];
-            this.sources_intcast[write_i + 4] = times[i];
+            this.sources_intcast[write_i + 4] = times[i] / this.dt;
         }
         this.numsources += n;
 

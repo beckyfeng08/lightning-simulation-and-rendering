@@ -3,8 +3,8 @@ import {FDTD} from "./fdtd"
 import {FDTD_2D} from "./fdtd_2d"
 
 import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
-import { ThunderSound } from "./sound";
-
+import { ThunderSound } from "./thunder_sound";
+import { assert } from "../utils/util";
 
 const FLT_ERR = 1e-3;
 export class ThunderSoundSolver2D
@@ -16,7 +16,7 @@ export class ThunderSoundSolver2D
     mLand: Land_Precomputation;
 
     dt : number;
-    // mThunder!: ThunderSound;
+    mThunder: ThunderSound;
 
     private world2gridmat!: Mat3Arg; // maps a point in world space in meters to cellx and celly positions. third point is how far point sits from slice plane. Defined in define_2D_slice
     private gridoriginworld!: Vec3; // world position of bottom left corner cell (0,0)
@@ -31,18 +31,19 @@ export class ThunderSoundSolver2D
 
 
     // TODO: change thunder to a thundersound object at some point
-    constructor(camW: Vec3, thunder: Vec3, land: Land_Precomputation, cellSize: number = 0.1, numiters: number = 1024)
+    constructor(camW: Vec3, thundersound: ThunderSound, land: Land_Precomputation, cellSize: number = 0.1, numiters: number = 1024)
     {
+        this.mThunder = thundersound;
         this.mLand = land;
         this.mCamPos = camW;
-        this.landRowLength = Math.floor(Math.sqrt(land.landTextureArray.length)); 
-        // this.mThunder = thunder; // eventually when thunder becomes thundersound object
+        this.landRowLength = Math.floor(Math.sqrt(land.landTextureArray.length));
 
-        const padding: number = 8;
+        const padding: number = 5;
         // determine dimx and dim y
 
-        // const dims = define_2D_slice(camW, thunder.bbox, cellWidth);
-        const dims = this.define_2D_slice(camW, thunder, cellSize, padding);
+       
+
+        const dims = this.define_2D_slice(camW, this.mThunder.boundsMin, this.mThunder.boundsMax, cellSize, padding);
 
         this.fdtd = new FDTD_2D(dims[0], dims[1], cellSize, 0.00204, numiters, padding);
         console.log("dims", dims[0], dims[1]);
@@ -51,18 +52,23 @@ export class ThunderSoundSolver2D
     
         this.set_solid(dims, padding); // also writes into fdtd
 
-        const m = this.world_to_grid(camW);
-        const source = this.world_to_grid(thunder);
+        // project world positions of lightning onto 2d grid
+        const thunderpos_projected = this.world2grid_arr(this.mThunder.worldPositions);
+
+        // for debugging
+        const m = this.world2grid(camW);
+        const bboxmin = this.world2grid(this.mThunder.boundsMin);
+        const bboxmax = this.world2grid(this.mThunder.boundsMax);
 
         console.log("micpos in grid", m[0], m[1]);
-        console.log("sourcepos in grid", source[0], source[1]);
+        console.log("bboxmin in grid", bboxmin[0], bboxmin[1]);
+        console.log("bboxmax in grid", bboxmax[0], bboxmax[1]);
 
-    
         this.fdtd.set_mic_at(m[0] + FLT_ERR, m[1] + FLT_ERR);
 
-        // TODO: when thundersound object is here, then inject sound at accroding to thundersound's data. Right now is hardcoded
-        this.fdtd.inject_sound_at(new Int32Array([Math.floor(source[0] + FLT_ERR), Math.floor(source[1] + FLT_ERR)]), new Float32Array([1000.0]), new Int32Array([1]));
+        console.log(this.mThunder.times); // check to see that elements are sorted but no biggie if not, we may want to make an atomic counter in the gpu side at some point bc it currently checks the whole sound buffer
 
+        this.fdtd.inject_sound_at(thunderpos_projected, this.mThunder.pointPressures, this.mThunder.times);
 
         // TODO: determine dynamic number of iterations based on how far thunder is and speed of sound
         // const dist = vec3.dist(camW, thunder);
@@ -129,16 +135,14 @@ export class ThunderSoundSolver2D
         this.fdtd.populate_solid_buffer(mask, Y);
     }
 
-    private define_2D_slice(micPos3D: Vec3, sourcePos3D: Vec3, cellWidth: number, padding: number): Vec2 {
+    private define_2D_slice(micPos3D: Vec3, bboxMin3D: Vec3, bboxMax3D: Vec3,  cellWidth: number, padding: number): Vec2 {
 
-        // TODO: change sourcePos3D to thunder's bounding box to account for height and length
+        // Find horizontal distance given bounding box data
+        const midpoint = vec3.midpoint(bboxMin3D, bboxMax3D);
+        const mic_to_mid = vec3.create(midpoint[0] - micPos3D[0], 0.0, midpoint[2] - micPos3D[2]);  // XZ only
 
-        const mic_to_source = vec3.create(sourcePos3D[0] - micPos3D[0], 0.0, sourcePos3D[2] - micPos3D[2]);
-        const distXZ = vec3.length(mic_to_source);  // horizontal distance, this is how far apart the mic and source are along grid x
-
-        let hdir = vec3.normalize(mic_to_source);
-
-        if (distXZ < 1e-6) { hdir = vec3.create(1.0, 0.0, 0.0); }
+        let hdir = vec3.normalize(mic_to_mid);
+        if (vec3.length(mic_to_mid) < 1e-6) { hdir = vec3.create(1.0, 0.0, 0.0); }  // test the vector that was normalized
         const up = vec3.create(0.0, 1.0, 0.0);
         const side = vec3.cross(hdir, up);
 
@@ -150,17 +154,28 @@ export class ThunderSoundSolver2D
             hdir[2] * s, up[2] * s, side[2] * s
         );
 
-        // horizontal: the mic sits `margin` cells in from the left edge and the source `margin` cells in from the right edge,
-        // so both are well clear of the PML border
+        // horizontal extent: signed distance along hdir from the mic to each of the four XZ corners of the bbox.
+        // The mic itself is at t = 0, and a corner can be behind it (negative t).
+        let tLo = 0.0;
+        let tHi = 0.0;
+        for (const cx of [bboxMin3D[0], bboxMax3D[0]]) {
+            for (const cz of [bboxMin3D[2], bboxMax3D[2]]) {
+                const t = (cx - micPos3D[0]) * hdir[0] + (cz - micPos3D[2]) * hdir[2];
+                tLo = Math.min(tLo, t);
+                tHi = Math.max(tHi, t);
+            }
+        }
+        const extentXZ = tHi - tLo;
+
         const margin = padding * 2;
-        const dimx = Math.ceil(distXZ / cellWidth) + margin * 2; // mic and source will sit 16 cells from border if pml padding = 8
+        const dimx = Math.ceil(extentXZ / cellWidth) + margin * 2; // mic and source will sit 16 cells from border if pml padding = 8
 
         // vertical: sample the terrain along the slice between the mic and the source to find how tall the slice must be
         let terrainMin = Infinity;
         let terrainMax = -Infinity;
-        const samples = Math.max(2, Math.ceil(distXZ / this.landCellSize));
+        const samples = Math.max(2, Math.ceil(extentXZ / this.landCellSize));
         for (let i = 0; i <= samples; i++) {
-            const t = (i / samples) * distXZ;
+            const t = tLo + (i / samples) * extentXZ;
             const h = this.terrain_height(micPos3D[0] + hdir[0] * t, micPos3D[2] + hdir[2] * t);
             if (h > -Infinity) {
                 terrainMin = Math.min(terrainMin, h);
@@ -168,36 +183,47 @@ export class ThunderSoundSolver2D
             }
         }
         if (terrainMin === Infinity) {  // slice is outside the height map, so there is no terrain to fit
-            terrainMin = Math.min(micPos3D[1], sourcePos3D[1]);
+            terrainMin = Math.min(micPos3D[1], bboxMin3D[1]);
             terrainMax = terrainMin;
         }
 
         // world heights of the bottom and top of the grid, including the PML rows
-        const yBottom = Math.min(terrainMin, micPos3D[1], sourcePos3D[1]) - this.groundDepth - padding * cellWidth;
-        const yTop    = Math.max(terrainMax, micPos3D[1], sourcePos3D[1]) + this.headroom + padding * cellWidth;
+        const yBottom = Math.min(terrainMin, micPos3D[1], bboxMin3D[1]) - this.groundDepth - padding * cellWidth;
+        const yTop    = Math.max(terrainMax, micPos3D[1], bboxMax3D[1]) + this.headroom + padding * cellWidth;
         const dimy = Math.ceil((yTop - yBottom) / cellWidth);
 
         // world position of the bottom left corner of cell (0, 0)
         this.gridoriginworld = vec3.create(
-            micPos3D[0] - hdir[0] * margin * cellWidth,  // `margin` cells behind the mic along the slice
+            micPos3D[0] + hdir[0] * (tLo - margin * cellWidth),
             yBottom,
-            micPos3D[2] - hdir[2] * margin * cellWidth);
-
+            micPos3D[2] + hdir[2] * (tLo - margin * cellWidth)
+        );
         const dims = vec2.create(dimx, dimy);
-
-        // check the mic and source cells, and whether the matrix did what we expect
-        const micCell = this.world_to_grid(micPos3D);
-        const srcCell = this.world_to_grid(sourcePos3D);
-        console.log("2D slice:", dimx, "x", dimy, "cells | mic cell", micCell[0], micCell[1], "| source cell", srcCell[0], srcCell[1]);
-        if (Math.abs((srcCell[0] - micCell[0]) - distXZ / cellWidth) > 1e-2 || Math.abs(srcCell[2]) > 1e-2) {
-            console.warn("define_2D_slice: world2gridmat looks wrong (transposed?), mic/source are not where expected");
-        }
 
         return dims;
     }
 
+    private world2grid_arr(worldPosArr: Float32Array): Int32Array
+    {
+        assert(worldPosArr.length % 3 == 0, "input array in thunder sound solver 2d must be multiple of 3");
+        const projected = new Int32Array(this.mThunder.pointCount * 2);
+        // convert the positions from world to grid space
+        for (let i = 0; i < this.mThunder.pointCount; i++)
+        {
+            const idx = i * 3;
+
+            let worldpos = vec3.create(worldPosArr[idx], worldPosArr[idx+1], worldPosArr[idx+2]);
+            const localxy = this.world2grid(worldpos);
+            
+            // write
+            projected[i * 2] = localxy[0];
+            projected[i * 2 + 1] = localxy[1];
+        }
+        return projected;
+    }
+
     // worldpos to (cell x, cell y, offset)
-    public world_to_grid(worldPos: Vec3): Vec3 {
+    public world2grid(worldPos: Vec3): Vec3 {
         return vec3.transformMat3(vec3.subtract(worldPos, this.gridoriginworld), this.world2gridmat);
     }
 
