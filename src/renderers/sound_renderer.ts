@@ -2,10 +2,10 @@ import * as renderer from '../renderer';
 import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
 import {generateDefaultSound, resumeAudio, bufferFromWAV, AudioHandler} from '../sound/sound'
-import { FDTD_2D } from '../sound/fdtd_2d';
+// import { FDTD_2D } from '../sound/fdtd_2d';
 import {FDTD} from '../sound/fdtd';
 import { vec3 } from 'wgpu-matrix';
-// import { FDTD_3D } from '../sound/fdtd_3d';
+import { FDTD_3D } from '../sound/fdtd_3d';
 
 
 export class soundRenderer extends renderer.Renderer {
@@ -16,8 +16,8 @@ export class soundRenderer extends renderer.Renderer {
     // thundersoundlist: ThunderSound[] = [];
 
     pipeline: GPURenderPipeline;
-    fdtd: FDTD_2D;
-    // fdtd: FDTD_3D;
+    // fdtd: FDTD_2D;
+    fdtd: FDTD_3D;
     audiohandler: AudioHandler;
 
     constructor(stage: Stage) {
@@ -26,8 +26,8 @@ export class soundRenderer extends renderer.Renderer {
         let sizex = 3000;
         let sizey = 3000;
 
-        this.fdtd = new FDTD_2D(sizex, sizey, 0.1, 0.00206, 50000); // ten iters for now
-        // this.fdtd = new FDTD_3D(100, 100, 100, 0.1, 0.00206, 100000);
+        // this.fdtd = new FDTD_2D(sizex, sizey, 0.1, 0.00206, 5000); // one second for now
+        this.fdtd = new FDTD_3D(3000, 3000, 10, 0.1, 0.00206, 5000);
 
         this.audiohandler = new AudioHandler(this.fdtd.dtime, this.fdtd.numiterations);
 
@@ -118,20 +118,17 @@ export class soundRenderer extends renderer.Renderer {
 
         this.fdtd.clear_sounds(); // clear before simulating
 
-
-        this.fdtd.set_solid( vec3.create(0.0,50.0,50.0), vec3.create(0.0,50.0,0.0), this.land.landTextureArray, Y);   // currently hard coding lightning to (0, 10, 0)
-
         // TODO: take a portion of set_solid to define the plane between camera and sound source
 
-        // const positions = new Int32Array([20,20, 20]);
-        const positions = new Int32Array([20,20]);
+        const positions = new Int32Array([20,20, 20]);
+        // const positions = new Int32Array([20,20]);
 
         const pressures = new Float32Array([1000.0]);
-        const times = new Int32Array([1]);
+        const times = new Float32Array([0]);
 
         this.fdtd.inject_sound_at(positions, pressures, times);
-        // this.fdtd.set_mic_at(90, 90, 90); // top right
-        this.fdtd.set_mic_at(9000, 9000); // top right
+        this.fdtd.set_mic_at(90, 90, 90); // top right
+        // this.fdtd.set_mic_at(9000, 9000); // top right
 
         let data: Float32Array = await this.fdtd.start_simulation();
         this.audiohandler.record(data);

@@ -18,8 +18,7 @@ export class FDTD_2D extends FDTD {
     private sources_floatcast: Float32Array; // float cast of pospresstime to extract pressure data
     private sources_intcast: Int32Array;  // int cast of pospresstimeto extract positionxy, and time data
 
-    // CPU buffer (for debugging purposes)
-    private pressure_buffer: Float32Array;
+   private pressure_buffer: Float32Array; // cpu side pressure buffer
 
 
     // GPU buffers
@@ -32,11 +31,14 @@ export class FDTD_2D extends FDTD {
     private dev_recording: GPUBuffer; // numiters samples for the recording on GPU
     private dev_pml: GPUBuffer; // padding for sound dissipation
     private recording: GPUBuffer; // staging buffer for reading back to CPU
+     // staging buffer for reading back to cpu
+    private pressure_staging: GPUBuffer;
 
     // compute pipelines
     private compute_inject: GPUComputePipeline;
     private compute_velocity: GPUComputePipeline;
     private compute_pressure: GPUComputePipeline;
+    
     private compute_record: GPUComputePipeline;
 
     // bind groups
@@ -48,6 +50,7 @@ export class FDTD_2D extends FDTD {
 
     // end compute passes per interval so that device isn't lost
     private readonly stepsPerInterval: number = 256;
+
 
 
     constructor(
@@ -96,9 +99,14 @@ export class FDTD_2D extends FDTD {
 
         this.pressure_buffer = new Float32Array(this.dimx * this.dimy * 4);
 
+        this.pressure_staging = device.createBuffer({
+            size: this.pressure_buffer.length *  Float32Array.BYTES_PER_ELEMENT,
+            usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+        }); // staging buffer for pressure for debugging
+
         this.dev_pressures = device.createBuffer({
             label: "dev pressures", 
-            size: this.pressure_buffer.byteLength, // vec4<f32> (px, py, p, _, px, py, p, _, ...)
+            size: this.pressure_buffer.length*  Float32Array.BYTES_PER_ELEMENT, // vec4<f32> (px, py, p, _, px, py, p, _, ...)
             usage: storagereadwrite
         });
 
@@ -267,7 +275,7 @@ export class FDTD_2D extends FDTD {
         return packed;
     }
 
-    override async start_simulation(): Promise<Float32Array> {
+    override async start_simulation(debug: boolean=true): Promise<Float32Array> {
 
         const checkpoint1 = performance.now();
 
@@ -280,6 +288,7 @@ export class FDTD_2D extends FDTD {
         clear.clearBuffer(this.dev_step);
         clear.clearBuffer(this.dev_recording);
         device.queue.submit([clear.finish()]);
+   
 
         // wgs
         const workGroupCountX = Math.ceil(this.dimx / this.workGroupSize);
@@ -323,6 +332,12 @@ export class FDTD_2D extends FDTD {
             if (itersleft == 0) {
                 // we need encoder to copy over recording data
                 encoder.copyBufferToBuffer(this.dev_recording, 0, this.recording, 0, this.numiters * 4);
+
+                // copy over pressures
+                if (debug)
+                {
+                    encoder.copyBufferToBuffer(this.dev_pressures, 0, this.pressure_staging, 0, this.dimx * this.dimy * 16);
+                }
             }
 
             device.queue.submit([encoder.finish()]);
@@ -339,6 +354,16 @@ export class FDTD_2D extends FDTD {
         await this.recording.mapAsync(GPUMapMode.READ);
         const data = new Float32Array(this.recording .getMappedRange().slice(0));  // slice copies out
         this.recording.unmap();
+        if (debug)
+        {
+            await this.pressure_staging.mapAsync(GPUMapMode.READ);
+
+            this.pressure_buffer = new Float32Array(
+                this.pressure_staging.getMappedRange().slice(0)
+            );
+
+            this.pressure_staging.unmap();
+        }
 
         const checkpoint4 = performance.now();
 
@@ -347,7 +372,6 @@ export class FDTD_2D extends FDTD {
         console.log("loop takes ", checkpoint3 - checkpoint2, " ms");
         console.log("writing back to cpu takes ", checkpoint4 - checkpoint3, " ms"); // this takes a lomg time??
 
-        console.log(data.length, " size");
 
         return data;
     }
@@ -414,9 +438,10 @@ export class FDTD_2D extends FDTD {
     {  return this.solid; }
 
     get pressurebuffer()
-    {  return this.pressure_buffer; }
+    {   return this.pressure_buffer; }
 
     get sourcesbuffer()
     {return this.sources; }
+
 
 }

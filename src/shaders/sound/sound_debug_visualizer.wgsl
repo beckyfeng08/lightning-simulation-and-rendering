@@ -18,7 +18,7 @@ struct Source {
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
 // pass in fdtd bindings here
-@group(0) @binding(1) var<storage, read> pressures: array<vec3f>;
+@group(0) @binding(1) var<storage, read> pressures: array<vec4f>;
 @group(0) @binding(2) var<storage, read> solid: array<vec2f>;
 
 @vertex
@@ -38,19 +38,27 @@ fn vertexMain(@location(0) position: vec2f,
 
 @fragment
 fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
-let c = input.cell / uniforms.grid;
 
-// render camera
-let coat = 2.f; // adjust as needed
-let xbool = input.cell.x <= uniforms.camerapos.x + coat &&  input.cell.x >= uniforms.camerapos.x - coat;
-let ybool = input.cell.y <= uniforms.camerapos.y + coat &&  input.cell.y >= uniforms.camerapos.y - coat;
-if (xbool && ybool) { return vec4f(1,0,0, 1);} // camera is red
+    // render camera
+    let coat = 2.f; // adjust as needed
+    let xbool = input.cell.x <= uniforms.camerapos.x + coat &&  input.cell.x >= uniforms.camerapos.x - coat;
+    let ybool = input.cell.y <= uniforms.camerapos.y + coat &&  input.cell.y >= uniforms.camerapos.y - coat;
+    if (xbool && ybool) { return vec4f(1,0,0, 1);} // camera is red
 
-// render solid landscape
-let idx = u32(input.cell.x + input.cell.y * uniforms.grid.x);
-let r = (1.f - solid[idx].y * 343.2 * 1.204) / (1.f + solid[idx].y * 343.2 * 1.204);
-if (solid[idx].x != 0) {return vec4f(r,r,r, 1); } // color of landscape is what R is set to
+    // render solid landscape
+    let idx = u32(input.cell.x + input.cell.y * uniforms.grid.x);
+    let r = (1.f - solid[idx].y * 343.2 * 1.204) / (1.f + solid[idx].y * 343.2 * 1.204);
+    if (solid[idx].x != 0) {return vec4f(r,r,r, 1); } // color of landscape is what R is set to
 
-let p = pressures[idx];
-return vec4f(0.0, log(p.z), 0.0, 1.f); // on log scale
+    let p = sqrt(abs(pressures[idx].z) / 100);
+
+    // Adjust this depending on the pressure range.
+
+    // Signed pressure mapped to [0, 1].
+    let v = p;
+
+    // Blue = negative pressure, red = positive pressure.
+    let color = vec3f(v, v, 0);
+
+    return vec4f(color, 1.0);
 }
