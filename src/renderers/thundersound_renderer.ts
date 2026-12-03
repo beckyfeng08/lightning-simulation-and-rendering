@@ -22,7 +22,7 @@ export class sound2Renderer extends renderer.Renderer {
         super(stage);
 
         // 1. set up dx - the voxel spacing, and specify numiters (how many pieces of recording data)
-        const dx =  0.1;
+        const dx =  0.2;
         const numiters = 10000; // 2 seconds
 
         // EXPERIMENT: dummy positions, pressures, times
@@ -148,20 +148,18 @@ export class sound2Renderer extends renderer.Renderer {
     -4.523526, 6.886435, 1.867522,
     0.09599477, 5.768013, 0.3153776
 ]);
+       
 
         // times will fire all at once for a lightning bolt, rely off of distance for variation
         const times = new Float32Array(n).fill(0);
-        const pres = new Float32Array(n).fill(100);
-        // const fc = 100;                                   // center frequency, Hz
-        // const half = Math.ceil(1.5 / fc / this.dt);       // steps each side of the peak
-        // for (let k = -half; k <= half; k++) {
-        //     const t = k * this.dt;
-        //     const a = (1 - 2 * Math.PI**2 * fc**2 * t**2) * Math.exp(-(Math.PI**2) * fc**2 * t**2);
-        //     // add one source: same cell, time = 1 + half + k, pressure = amp * a
-
-        // }
+        const pres = new Float32Array(n).fill(-100); // expansion of space causes acoustic thunder
+         for (let i = 0; i < n; i++) {
+            let idx = i * 3 + 1; // get second idx
+            boltPoints[idx] *= 2.0; // scale up
+            // vary pressures
+            pres[i] -= Math.random() * 1000; // vary pressures
+        }
         
-
         // 2. set up thundersound object
 
         const ts: ThunderSound = new ThunderSound(boltPoints, pres, times);

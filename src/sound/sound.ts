@@ -87,7 +87,7 @@ export class AudioHandler {
     private dt: number;
 
     constructor(dtime: number, size: number) {
-        this.recording = new Float64Array(size);
+        this.recording = new Float32Array(size);
         this.dt = dtime;
         console.log("recording for ", this.dt * size, "seconds");
     }
@@ -112,31 +112,48 @@ export class AudioHandler {
         this.recording.set(data, offset);
     }
 
-    public record_sample(index: number, value: number): void {
-        if (index < 0 || index >= this.recording_size) {
-            throw new Error(`index out of bounds while recording ${index} with size ${this.recording_size}`);
+    // resample to a fixed rate so pitch doesn't depend on dt
+    private resample(fsOut: number): Float32Array {
+        const ratio = 1 / this.dt / fsOut;       // sim samples per output sample
+        const data = this.recording;
+        const n = data.length;
+        const outLen = Math.floor(n / ratio);
+        const out = new Float32Array(outLen);
+
+        if (ratio <= 1) {
+            // upsampling: linear interpolation
+            for (let j = 0; j < outLen; j++) {
+                const pos = j * ratio;
+                const i = Math.floor(pos);
+                const f = pos - i;
+                out[j] = data[i] * (1 - f) + data[Math.min(i + 1, n - 1)] * f;
+            }
+        } else {
+            // downsampling: box average over one output period (crude anti-alias)
+            const win = Math.round(ratio);
+            for (let j = 0; j < outLen; j++) {
+                const lo = Math.max(0, Math.floor(j * ratio - win / 2));
+                const hi = Math.min(n, lo + win);
+                let sum = 0;
+                for (let i = lo; i < hi; i++) sum += data[i];
+                out[j] = sum / (hi - lo);
+            }
         }
-        this.recording[index] = value;
+        return out;
     }
 
-    public save_recording(name: string = "recording", normalize: boolean = true): void {
-        
-        const sampleRate = Math.round(1 / this.dt); // integer rate for wav
-        const n = this.recording_size;
-        const data = this.recording;
+    public save_recording(name: string = "recording", normalize: boolean = true, fsOut: number = 44100): void {
+        const data = this.resample(fsOut);
+        const n = data.length;
 
-        // scale so the loudest sample hits full scale (raw pressures are usually tiny)
         let peak = 1;
         if (normalize) {
             peak = 0;
-            for (let i = 0; i < n; i++) {
-                peak = Math.max(peak, Math.abs(data[i]));
-            }
-            if (peak == 0) peak = 1;  // all silence, avoid dividing by 0
+            for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(data[i]));
+            if (peak === 0) peak = 1;
         }
 
-
-        const dataBytes = n * 2;                      // 16-bit mono
+        const dataBytes = n * 2;
         const buf = new ArrayBuffer(44 + dataBytes);
         const v = new DataView(buf);
         const str = (off: number, s: string) => {
@@ -145,11 +162,11 @@ export class AudioHandler {
 
         str(0, "RIFF");  v.setUint32(4, 36 + dataBytes, true);  str(8, "WAVE");
         str(12, "fmt "); v.setUint32(16, 16, true);
-        v.setUint16(20, 1, true);  
+        v.setUint16(20, 1, true);
         v.setUint16(22, 1, true);
-        v.setUint32(24, sampleRate, true);
-        v.setUint32(28, sampleRate * 2, true);
-        v.setUint16(32, 2, true); 
+        v.setUint32(24, fsOut, true);
+        v.setUint32(28, fsOut * 2, true);
+        v.setUint16(32, 2, true);
         v.setUint16(34, 16, true);
         str(36, "data"); v.setUint32(40, dataBytes, true);
 
@@ -158,7 +175,6 @@ export class AudioHandler {
             v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
         }
 
-        // trigger download, delete later
         const url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
         const a = document.createElement("a");
         a.href = url;
@@ -175,45 +191,4 @@ export class AudioHandler {
         console.log(this.recording);
     }
 
-}
-
-// WE MAY NOT USE THIS??? keep around for now, this is just prerecorded sound for now. May need to store attributes like pressures and positions here in the future
-
-//added this back for now because it req an export of thundersound
-export class ThunderSound {
-    private gainValue = 1.0; // linear gain after distance attenuation
-    public channels: Float32Array<ArrayBuffer>[]; // there are 2 channels
-    protected time_until_play: number; // seconds
-    public dist = 1.0; // how far it is, meters
-    public finished = false;
-
-    private static SPEEDOFSOUND = 343; // m/s
-    private static REFDIST = 100; // distance which sound plays at its source volume, otherwise gain falls off
-
-    // check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
-    constructor(ch: Float32Array<ArrayBuffer>[], distance: number, volume: number) {
-        this.channels = ch;
-        this.dist = distance;
-        this.gainValue = volume - Math.min(1, ThunderSound.REFDIST / distance);
-        this.time_until_play = distance / ThunderSound.SPEEDOFSOUND;
-    }
-    
-    public use_gpu = false;
-    public getVolume()
-    {
-        return this.gainValue; // TODO: attenuate as we are further
-    }
-
-    frame(dt: number)
-    {
-        if (this.finished) return;
-
-        this.time_until_play -= dt;
-        if (this.time_until_play  <= 0.)
-        {
-            const buffer: AudioBuffer = bufferFromSamples(this.channels);
-            play(buffer, this.gainValue);
-            this.finished = true; // tells renderer to remove this object
-        }
-    }
 }
