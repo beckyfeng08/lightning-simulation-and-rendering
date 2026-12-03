@@ -51,7 +51,7 @@ export abstract class FDTD {
 
     public abstract start_simulation():  Promise<Float32Array>; // runs the compute shader
 
-    public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
+    public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Float32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
 
     public abstract populate_solid_buffer(mask: Float32Array, admittance: number): void;
 

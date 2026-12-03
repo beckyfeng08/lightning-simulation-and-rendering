@@ -179,6 +179,7 @@ export class AudioHandler {
 
 // WE MAY NOT USE THIS??? keep around for now, this is just prerecorded sound for now. May need to store attributes like pressures and positions here in the future
 
+//added this back for now because it req an export of thundersound
 export class ThunderSound {
     private gainValue = 1.0; // linear gain after distance attenuation
     public channels: Float32Array<ArrayBuffer>[]; // there are 2 channels

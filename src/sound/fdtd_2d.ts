@@ -347,7 +347,7 @@ export class FDTD_2D extends FDTD {
         return data;
     }
    
-    override inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void {
+    override inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Float32Array): void {
 
         // error handling
         const n = pressures.length;
@@ -358,6 +358,7 @@ export class FDTD_2D extends FDTD {
             throw new Error(`inject_sound_at: exceeds maxSources (${this.maxsources})`);
         }
 
+
         for (let i = 0; i < n; i++)
         {
             const write_i = (this.numsources + i) * 4;
@@ -365,7 +366,9 @@ export class FDTD_2D extends FDTD {
             this.sources_intcast[write_i] = positions[2 * i];
             this.sources_intcast[write_i + 1] = positions[2 * i + 1];
             this.sources_floatcast[write_i + 2] = pressures[i];
-            this.sources_intcast[write_i + 3] = times[i];
+
+            // time in seconds, convert to iteration time
+            this.sources_intcast[write_i + 3] = times[i] / this.dt;
         }
         this.numsources += n;
 

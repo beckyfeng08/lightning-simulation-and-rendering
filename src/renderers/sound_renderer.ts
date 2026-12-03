@@ -1,7 +1,7 @@
 import * as renderer from '../renderer';
 import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
-import {ThunderSound, generateDefaultSound, resumeAudio, bufferFromWAV, AudioHandler} from '../sound/sound'
+import {generateDefaultSound, resumeAudio, bufferFromWAV, AudioHandler} from '../sound/sound'
 import { FDTD_2D } from '../sound/fdtd_2d';
 import {FDTD} from '../sound/fdtd';
 import { vec3 } from 'wgpu-matrix';
@@ -13,7 +13,7 @@ export class soundRenderer extends renderer.Renderer {
     sceneUniformsBindGroup: GPUBindGroup;
 
     params = { volume: 1.0, distance: 900, humidity: 80 };
-    thundersoundlist: ThunderSound[] = [];
+    // thundersoundlist: ThunderSound[] = [];
 
     pipeline: GPURenderPipeline;
     fdtd: FDTD_2D;
@@ -36,7 +36,7 @@ export class soundRenderer extends renderer.Renderer {
         this.pane.addInput(this.params, 'distance', {min: 0, max: 5000});
         this.pane.addInput(this.params, 'humidity', {min: 0, max: 100});
 
-        this.pane.addButton({title: 'Emit sound'}).on('click', () => this.createThunder()); 
+        // this.pane.addButton({title: 'Emit sound'}).on('click', () => this.createThunder()); 
 
          this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate()); 
         // when we press this button, we want ot creat a thundersound object that will eventually sound depending how far the camera is away from it
@@ -98,15 +98,15 @@ export class soundRenderer extends renderer.Renderer {
         });
     }
 
-    private async createThunder() {
-        await resumeAudio();
+    // private async createThunder() {
+    //     await resumeAudio();
 
-        // read a wav file for now for audio effects
-        //const sound = await bufferFromWAV(new URL('../../media/thundersample.wav', import.meta.url).href);
-        const sound = await bufferFromWAV('/media/thundersample.wav');
-        const thundersound = new ThunderSound([sound, sound], this.params.distance, this.params.volume);
-       this.thundersoundlist.push(thundersound);
-    }
+    //     // read a wav file for now for audio effects
+    //     //const sound = await bufferFromWAV(new URL('../../media/thundersample.wav', import.meta.url).href);
+    //     const sound = await bufferFromWAV('/media/thundersample.wav');
+    //     const thundersound = new ThunderSound([sound, sound], this.params.distance, this.params.volume);
+    //    this.thundersoundlist.push(thundersound);
+    // }
 
     private async updateSpeedofSound() {
 
@@ -140,17 +140,17 @@ export class soundRenderer extends renderer.Renderer {
 
     override stop() {
         super.stop();
-        this.thundersoundlist = [];
+        // this.thundersoundlist = [];
     }
 
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
     override draw() {
         const dtseconds = this.dt/1000;
-        this.thundersoundlist.forEach((thundersound) => {
-            thundersound.frame(dtseconds);
-        });
+        // this.thundersoundlist.forEach((thundersound) => {
+        //     thundersound.frame(dtseconds);
+        // });
 
-        this.thundersoundlist = this.thundersoundlist.filter(thundersound => !thundersound.finished); // keep thundersounds that aren't finished
+        // this.thundersoundlist = this.thundersoundlist.filter(thundersound => !thundersound.finished); // keep thundersounds that aren't finished
 
         const encoder = renderer.device.createCommandEncoder();
         const canvasTextureView = renderer.context.getCurrentTexture().createView();

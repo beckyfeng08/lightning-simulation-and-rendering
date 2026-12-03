@@ -116,7 +116,7 @@ export class allRenderer extends renderer.Renderer {
         //added!
         for (const bolt of this.stage.lightningBolts) {
             bolt.compute(encoder);
-            bolt.updateReveal(this.dt);
+            bolt.updateReveal(this.dt, this.stage.lightningTiming.revealDuration);
         }
 
         const renderPass  = encoder.beginRenderPass(renderPassDescriptor);

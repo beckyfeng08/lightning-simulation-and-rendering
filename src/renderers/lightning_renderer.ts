@@ -5,18 +5,25 @@ import { Pane } from 'tweakpane';
 import { FolderApi } from '@tweakpane/core';
 import lightningVertexShader from '../shaders/lightning.vert.wgsl';
 import lightningFragmentShader from '../shaders/lightning.frag.wgsl';
+import { LightningBloom, lightningColorFormat } from './lightning_bloom';
 
 export class lightningRenderer extends renderer.Renderer {
 
     private stage: Stage;
+    private bloom: LightningBloom;
+    private bloomSettings = { strength: 2 };
+    private fadeSettings = { duration: 0.5 };
     lightningDrawing: LightningDrawing;
 
     constructor(stage: Stage) {
         super(stage);
 
         this.stage = stage;
-        this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
+        this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0], true);
+        this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat);
         this.pane = renderer.createPane('Lightning Bolt');
+        this.pane.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+        this.pane.addInput(this.fadeSettings, 'duration', { label: 'Fade duration (s)', min: 0, step: 0.1 });
         this.lightningDrawing.addControls(this.pane, true);
     }
 
@@ -29,27 +36,40 @@ export class lightningRenderer extends renderer.Renderer {
         const renderPassDescriptor: GPURenderPassDescriptor = {
             colorAttachments: [
                 {
-                view: canvasTextureView,
-                clearValue: { r: 0.0, g: 0.0, b: 0.3, a: 1.0 },
+                view: this.bloom.getBoltTarget(renderer.canvas.width, renderer.canvas.height),
+                clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
                 loadOp: 'clear',
                 storeOp: 'store',
                 },
             ],
         };
 
+        const timing = this.stage.lightningTiming;
+        const fadeDuration = Math.min(this.fadeSettings.duration, timing.disappearAfter);
         for (const bolt of this.stage.lightningBolts) {
             bolt.compute(encoder);
             const revealTime = this.stage.lightningPlaybackTime - bolt.reveal.appearAt;
-            bolt.updateReveal(this.dt, revealTime);
+            let brightness = 1;
+            if (!timing.stayVisible && fadeDuration > 0) {
+                const timeLeft = timing.revealDuration + timing.disappearAfter - revealTime;
+                brightness = Math.max(0, Math.min(1, timeLeft / fadeDuration));
+            }
+            bolt.updateReveal(this.dt, timing.revealDuration, revealTime, brightness);
         }
 
         const renderPass = encoder.beginRenderPass(renderPassDescriptor);
         this.lightningDrawing.render(renderPass, this.stage.lightningPlaybackTime);
         renderPass.end();
+        this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
 
         renderer.device.queue.submit([encoder.finish()]);
         for (const bolt of this.stage.lightningBolts) bolt.afterSubmit();
         this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000;
+    }
+
+    override stop() {
+        super.stop();
+        this.bloom.destroy();
     }
 }
 
@@ -64,7 +84,7 @@ export class LightningDrawing {
     private lightningDrawLayout: GPUBindGroupLayout;
     private boltBindGroups = new Map<LightningGeneration, GPUBindGroup>();
 
-    constructor(stage: Stage, generation: LightningGeneration) {
+    constructor(stage: Stage, generation: LightningGeneration, drawColor = false) {
         this.generation = generation;
         this.stage = stage;
 
@@ -142,8 +162,8 @@ export class LightningDrawing {
             },
             fragment: {
                 module: fragmentModule,
-                entryPoint: 'main',
-                targets: [{ format: renderer.canvasFormat }],
+                entryPoint: drawColor ? 'boltColor' : 'main',
+                targets: [{ format: drawColor ? lightningColorFormat : renderer.canvasFormat }],
             },
             primitive: {
                 topology: 'triangle-list',
@@ -173,15 +193,18 @@ export class LightningDrawing {
     }
 
     addControls(pane: Pane | FolderApi, showAppearControl = false) {
+        const timing = this.stage.lightningTiming;
+        const timingControls = pane.addFolder({ title: 'Animation timing (all bolts)' });
+        timingControls.addInput(timing, 'revealDuration', {
+            label: 'Reveal duration (s)', min: 0, max: 10, step: 0.1,
+        });
         if (showAppearControl) {
             pane.addButton({ title: 'Replay' }).on('click', () => {
                 this.stage.lightningPlaybackTime = 0;
             });
-            const timing = this.stage.lightningTiming;
-            const timingControls = pane.addFolder({ title: 'Animation timing (all bolts)' });
             const stayVisible = timingControls.addInput(timing, 'stayVisible', { label: 'Stay visible' });
             const disappearAfter = timingControls.addInput(timing, 'disappearAfter', {
-                label: 'Disappear after (s)', min: 0, step: 0.1,
+                label: 'Disappear after reveal (s)', min: 0, step: 0.1,
             });
             disappearAfter.disabled = timing.stayVisible;
             stayVisible.on('change', ({ value }) => {
@@ -317,9 +340,6 @@ export class LightningDrawing {
         if (showAppearControl) {
             pane.addInput(this.generation.reveal, 'appearAt', { label: 'Appear at (s)', min: 0, step: 0.1 });
         }
-        pane.addInput(this.generation.reveal, 'duration', {
-            label: 'Reveal duration (s)', min: 0, max: 10, step: 0.1,
-        });
         pane.addMonitor(this.generation.debugInfo, 'status', { label: 'Generation' });
         pane.addMonitor(this.generation.debugInfo, 'nodeCount', { label: 'Nodes' });
         pane.addMonitor(this.generation.debugInfo, 'endpointDistance', { label: 'End distance' });

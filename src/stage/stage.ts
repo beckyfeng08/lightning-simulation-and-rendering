@@ -15,11 +15,12 @@ export class Stage {
     readonly lightningBolts: LightningGeneration[];
 
     // for animating lightning
-    readonly lightningTiming = { disappearAfter: 2, stayVisible: false };
+    readonly lightningTiming = { revealDuration: 2, disappearAfter: 2, stayVisible: false };
     lightningPlaybackTime = 0;
     isLightningVisible(revealTime: number) {
+        const { revealDuration, disappearAfter, stayVisible } = this.lightningTiming;
         return revealTime >= 0 &&
-            (this.lightningTiming.stayVisible || revealTime < this.lightningTiming.disappearAfter);
+            (stayVisible || revealTime < revealDuration + disappearAfter);
     }
 
     constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation, lightning: LightningGeneration, land: Land_Precomputation, readonly lightningSceneBuffers: LightningSceneBuffers) {

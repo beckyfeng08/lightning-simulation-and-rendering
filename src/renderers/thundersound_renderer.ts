@@ -2,6 +2,7 @@ import * as renderer from '../renderer';
 import { Stage } from '../stage/stage';
 import { AudioHandler} from '../sound/sound'
 import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
+import { ThunderSound } from '../sound/thunder_sound';
 import { vec3 } from 'wgpu-matrix';
 
 
@@ -20,12 +21,159 @@ export class sound2Renderer extends renderer.Renderer {
     constructor(stage: Stage) {
         super(stage);
 
+        // 1. set up dx - the voxel spacing, and specify numiters (how many pieces of recording data)
         const dx =  0.1;
-        const numiters = 10000;
-        this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, vec3.create(0, 60, 50),  this.land, dx, numiters);
+        const numiters = 10000; // 2 seconds
 
+        // EXPERIMENT: dummy positions, pressures, times
+        const n = 119;
+        const  boltPoints = new Float32Array([
+            0, 500, 0,
+    0.4604376, 495.047, -0.5055377,
+    1.024, 490.1271, -1.196491,
+    1.368559, 485.198, -1.961499,
+    1.20049, 480.2831, -2.864519,
+    2.146754, 475.5212, -4.059733,
+    2.43987, 470.5439, -4.434558,
+    3.046581, 465.5817, -4.341886,
+    3.64568, 460.7169, -3.354387,
+    4.444347, 455.851, -2.526703,
+    5.989432, 451.159, -1.753871,
+    8.355758, 446.7549, -1.821747,
+    5.324008, 443.0028, -3.137238,
+    3.325972, 438.4196, -3.100822,
+    0.7603908, 434.1306, -2.950446,
+    -2.084645, 430.0469, -3.429266,
+    -4.508943, 426.0791, -5.267481,
+    -6.257767, 422.2675, -7.990308,
+    -7.964345, 418.378, -10.62835,
+    -9.393894, 414.3646, -13.24544,
+    -11.15201, 410.2578, -15.49115,
+    -12.56771, 405.8709, -17.42782,
+    -14.01331, 401.6254, -19.6383,
+    -15.21506, 397.1489, -21.51349,
+    -16.06576, 392.4359, -22.94997,
+    -17.98426, 387.8641, -23.59716,
+    -19.59264, 383.1432, -23.95286,
+    -20.34064, 378.2047, -24.17806,
+    -21.93105, 373.5916, -23.08685,
+    -23.27219, 368.8001, -22.59431,
+    -24.93105, 364.1378, -21.87926,
+    -27.5787, 359.9545, -21.17972,
+    -30.50733, 355.9321, -20.68645,
+    -33.21615, 351.8691, -21.76112,
+    -35.42448, 347.7078, -23.43631,
+    -37.16384, 343.6131, -25.71844,
+    -38.13822, 339.5435, -28.45513,
+    -37.92438, 335.4764, -31.35564,
+    -39.02391, 331.2581, -33.80445,
+    -40.93428, 326.99, -35.57478,
+    -43.10244, 322.7156, -36.99907,
+    -45.10004, 318.3695, -38.45523,
+    -47.69894, 314.137, -39.03149,
+    -49.96412, 309.815, -40.12183,
+    -51.73951, 305.4501, -41.79385,
+    -53.46876, 301.1015, -43.55453,
+    -55.35283, 296.7241, -45.06733,
+    -57.06054, 292.1944, -46.31843,
+    -59.45578, 287.8184, -46.65466,
+    -61.51554, 283.3714, -45.66376,
+    -62.50862, 279.5985, -42.53664,
+    -63.18649, 275.4695, -39.79944,
+    -63.0445, 271.127, -37.32507,
+    -62.27281, 266.7162, -35.10045,
+    -61.84766, 262.435, -32.55276,
+    -61.52876, 258.3728, -29.65505,
+    -60.5043, 254.5042, -26.65759,
+    -58.91637, 251.0125, -23.45036,
+    -58.84906, 247.3432, -20.05451,
+    -59.9184, 243.4873, -17.05648,
+    -55.86513, 240.6438, -16.35956,
+    -52.44716, 237.0045, -16.08955,
+    -49.61257, 233.1654, -17.58175,
+    -47.44535, 228.9475, -19.16666,
+    -45.19719, 224.4821, -19.24895,
+    -41.6666, 221.2421, -17.8218,
+    -38.74501, 217.5645, -16.10711,
+    -35.27575, 213.9662, -16.23465,
+    -32.35021, 210.2171, -14.69023,
+    -29.2146, 206.3596, -14.15356,
+    -26.4463, 202.197, -14.05821,
+    -23.50784, 198.1601, -14.32132,
+    -22.67912, 193.5067, -12.69086,
+    -20.99198, 188.9886, -11.37147,
+    -19.70839, 184.3273, -10.09674,
+    -19.38567, 180.2598, -7.206905,
+    -20.57038, 176.3013, -4.391424,
+    -20.35826, 172.6501, -0.9820793,
+    -22.10929, 168.5538, 1.28821,
+    -24.51978, 164.1838, 1.591903,
+    -27.18833, 160.0095, 0.917986,
+    -29.76328, 155.7627, 1.496461,
+    -32.2565, 151.466, 0.9289361,
+    -33.7719, 147.2117, 3.074717,
+    -35.34107, 142.74, 4.669035,
+    -36.81531, 138.3708, 6.602061,
+    -38.90178, 133.8513, 6.132478,
+    -40.59203, 129.1504, 6.342696,
+    -40.34492, 124.1685, 6.6892,
+    -40.25035, 119.2112, 7.3342,
+    -39.83895, 114.2284, 7.380257,
+    -39.28698, 109.2605, 7.256538,
+    -38.47173, 104.3377, 6.936915,
+    -37.91964, 99.36838, 6.965291,
+    -37.9315, 94.36976, 7.082203,
+    -38.50184, 89.43153, 7.619496,
+    -39.50531, 84.60234, 8.439222,
+    -40.13632, 79.9945, 10.27485,
+    -39.16549, 75.24775, 9.039569,
+    -38.74471, 71.65536, 5.58736,
+    -35.76586, 68.428, 7.977036,
+    -33.94883, 63.77608, 8.217808,
+    -31.28956, 59.60191, 8.92817,
+    -28.43631, 55.91367, 10.73257,
+    -25.02855, 52.6407, 12.36806,
+    -20.60852, 50.44889, 11.55605,
+    -16.21277, 48.34986, 10.42846,
+    -12.98548, 44.80371, 11.846,
+    -10.63422, 40.81562, 9.957435,
+    -10.29339, 35.86011, 9.385776,
+    -8.24854, 31.3, 9.23114,
+    -6.131241, 26.84729, 10.06214,
+    -4.172329, 22.42012, 11.3123,
+    -3.79699, 20.2853, 6.806571,
+    -0.2056569, 17.68751, 4.492733,
+    -3.079474, 13.61139, 4.848306,
+    -2.488905, 11.23989, 0.4862852,
+    -4.523526, 6.886435, 1.867522,
+    0.09599477, 5.768013, 0.3153776
+]);
+
+        // times will fire all at once for a lightning bolt, rely off of distance for variation
+        const times = new Float32Array(n).fill(0);
+        const pres = new Float32Array(n).fill(100);
+        // const fc = 100;                                   // center frequency, Hz
+        // const half = Math.ceil(1.5 / fc / this.dt);       // steps each side of the peak
+        // for (let k = -half; k <= half; k++) {
+        //     const t = k * this.dt;
+        //     const a = (1 - 2 * Math.PI**2 * fc**2 * t**2) * Math.exp(-(Math.PI**2) * fc**2 * t**2);
+        //     // add one source: same cell, time = 1 + half + k, pressure = amp * a
+
+        // }
+        
+
+        // 2. set up thundersound object
+
+        const ts: ThunderSound = new ThunderSound(boltPoints, pres, times);
+
+        // 3. set up solver
+        this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, ts,  this.land, dx, numiters);
+
+
+        // 4. set up audiohandler. this is for saving the recording, and perhaps playing it too (later)
         this.audiohandler = new AudioHandler(this.solver.dt, numiters);
 
+        // 5. menu items
         this.pane = renderer.createPane('Sound Renderer');
         this.pane.addInput(this.params, 'ground_reflection', {min: 0, max: 1});
         this.pane.addInput(this.params, 'camera_position'); // 
@@ -33,11 +181,10 @@ export class sound2Renderer extends renderer.Renderer {
         this.pane.addInput(this.params, 'number_of_iterations', {min: 1, max: 10000});
         // add more as necessary
 
-
         this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate()); 
     }
 
-    private async simulate() {
+    private async simulate(): Promise<void> {
 
         let data: Float32Array = await this.solver.simulate();
         console.log(data.length);
@@ -49,6 +196,8 @@ export class sound2Renderer extends renderer.Renderer {
     override stop() {
         super.stop();
     }
+
+      // TODO: check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
 
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
     override draw() {
