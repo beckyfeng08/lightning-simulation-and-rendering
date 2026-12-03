@@ -227,9 +227,9 @@ export class ThunderSoundSolver2D
         return vec3.transformMat3(vec3.subtract(worldPos, this.gridoriginworld), this.world2gridmat);
     }
 
-    async simulate(): Promise<Float32Array> {
+    async simulate(debug:boolean = true): Promise<Float32Array> {
         // call fdtd to simulate
-    return await this.fdtd.start_simulation();
+    return await this.fdtd.start_simulation(debug);
    }
 
 }
