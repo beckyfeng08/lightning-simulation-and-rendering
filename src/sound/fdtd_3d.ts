@@ -38,15 +38,14 @@ export class FDTD_3D extends FDTD {
     private compute_velocity: GPUComputePipeline;
     private compute_pressure: GPUComputePipeline;
     private compute_record: GPUComputePipeline;
-    private compute_latest_ave: GPUComputePipeline;
 
     // bind groups
     private compute_bindgroup: GPUBindGroup;
 
     // workgroup stuff
-    private readonly wgx: number = 16;
-    private readonly wgy: number = 4;
-    private readonly wgz: number = 4;
+    private readonly wgx: number = 32;
+    private readonly wgy: number = 16;
+    private readonly wgz: number = 2;
 
     private readonly injectGroupSize: number = 64;
 
@@ -210,7 +209,6 @@ export class FDTD_3D extends FDTD {
         this.compute_velocity = create_pipeline("update_velocities");
         this.compute_pressure = create_pipeline("update_pressures");
         this.compute_record = create_pipeline("record");
-        this.compute_latest_ave = create_pipeline("average_last_samples");
     }
 
     override write_uniforms(): void {
@@ -270,7 +268,7 @@ export class FDTD_3D extends FDTD {
         return packed;
     }
 
-    override async start_simulation(): Promise<Float32Array> {
+    override async  start_simulation(debug: boolean=true): Promise<Float32Array> {
 
         const checkpoint1 = performance.now();
 
@@ -323,11 +321,7 @@ export class FDTD_3D extends FDTD {
                 computePass.setPipeline(this.compute_record);
                 computePass.dispatchWorkgroups(1); // jsut need one to record and update step counter
 
-                // optionally, compute the average of the past stepsPerInterval, terminate early if < 0
-                if (this.adaptiveend) {
-                    computePass.setPipeline(this.compute_latest_ave);
-                    computePass.dispatchWorkgroups(workGroupSources);
-                }
+            
 
             }
             computePass.end();
