@@ -1,10 +1,9 @@
 import * as renderer from '../renderer';
 import { Stage } from '../stage/stage';
-import { AudioHandler} from '../sound/sound'
 import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
 import { ThunderSound } from '../sound/thunder_sound';
 import sounddebug from '../shaders/sound/sound_debug_visualizer.wgsl';
-import { FDTD } from '../sound/fdtd';
+import { audioContext } from '../sound/sound';
 
 export class sound2Renderer extends renderer.Renderer {
 
@@ -23,14 +22,13 @@ export class sound2Renderer extends renderer.Renderer {
     };
 
     solver: ThunderSoundSolver2D;
-    audiohandler: AudioHandler;
 
 
     constructor(stage: Stage) {
         super(stage);
 
         // 1. set up dx - the voxel spacing, and specify numiters (how many pieces of recording data)
-        const dx =  0.1;
+        const dx =  0.3;
         const numiters = 10000; // 2 seconds
 
         // EXPERIMENT: dummy positions, pressures, times
@@ -174,11 +172,7 @@ export class sound2Renderer extends renderer.Renderer {
         // 3. set up solver
         this.solver = new ThunderSoundSolver2D(this.camera.cameraPos, ts,  this.land, dx, numiters);
 
-
-        // 4. set up audiohandler. this is for saving the recording, and perhaps playing it too (later)
-        this.audiohandler = new AudioHandler(this.solver.dt, numiters);
-
-        // 5. menu items
+        // 4. menu items
         this.pane = renderer.createPane('Sound Renderer');
         this.pane.addInput(this.params, 'ground_reflection', {min: 0, max: 1});
         this.pane.addInput(this.params, 'camera_position'); // 
@@ -188,7 +182,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate(true));
 
-        // 6. IGNORE BELOW; NOT RELEVANT FOR ACTUAL SOUND SIMULATION: visualization for sound simulation. referenced code from https://github.com/GoogleChromeLabs/your-first-webgpu-app-codelab/blob/main/03-grid-of-squares.html
+        // 5. IGNORE BELOW; NOT RELEVANT FOR ACTUAL SOUND SIMULATION: visualization for sound simulation. referenced code from https://github.com/GoogleChromeLabs/your-first-webgpu-app-codelab/blob/main/03-grid-of-squares.html
         const vertices = new Float32Array([
             -1, -1,
             1, -1,
@@ -287,13 +281,21 @@ export class sound2Renderer extends renderer.Renderer {
 
     }
 
-    private async simulate(debug: boolean =true): Promise<void> {
+    // LOOK: USE THIS AS A SAMPLE FOR WHATEVER YOU NEED
+    private async simulate(debug: boolean=false): Promise<void> {
+        // if debug is turned on, then we can see the visual debugger
+        await this.solver.simulate(debug); // simualte, write to internal mData
+        this.solver.download_recording(true); // download recording now stored inside solver
 
-        let data: Float32Array = await this.solver.simulate(debug);
+        const recording: AudioBuffer = this.solver.get_recording();
 
-        this.audiohandler.record(data);
-        // WE MAY WANNA PUT AUDIOHANDLER IN THE SOLVER
-        this.audiohandler.save_recording("sim", true, 44100, FDTD.c / (10 * this.solver.fdtd.dspace)); // change dx when necessary
+        if (recording) {
+            await audioContext.resume();  // browsers suspend the context until a user gesture
+            const src = audioContext.createBufferSource();
+            src.buffer = recording;
+            src.connect(audioContext.destination);
+            src.start();
+        }
     }
 
 
@@ -327,7 +329,7 @@ export class sound2Renderer extends renderer.Renderer {
                 ],
             };
     
-            const renderPass  = encoder.beginRenderPass(renderPassDescriptor);
+            const renderPass = encoder.beginRenderPass(renderPassDescriptor);
     
             renderPass.setPipeline(this.pipeline); 
             renderPass.setBindGroup(0, this.sceneUniformsBindGroup); // set ur own bind groups

@@ -12,6 +12,7 @@ export async function resumeAudio() {
     if (audioContext.state === 'suspended') await audioContext.resume();
 }
 
+// TODO: tom, use this to play the actual AudioBuffer object
 async function play(buffer: AudioBuffer, volume: number = 1.0)
 {
     await resumeAudio();
@@ -27,15 +28,13 @@ async function play(buffer: AudioBuffer, volume: number = 1.0)
 }
 
 // float32array[] -> AudioBuffer
-function bufferFromSamples(
-        channels: Float32Array<ArrayBuffer>[],
-        sampleRate = audioContext.sampleRate
-    ): AudioBuffer 
-{
+export function bufferFromSamples(
+    channels: Float32Array[],
+    sampleRate: number = audioContext.sampleRate
+): AudioBuffer {
     // assume channels have the same length
-    const buf = audioContext.createBuffer(2, channels[0].length, sampleRate); // we may use more channels for purposes of cacheing
-        channels.forEach((samples, i) => buf.copyToChannel(samples, i));
-
+    const buf = audioContext.createBuffer(channels.length, channels[0].length, sampleRate);
+    channels.forEach((samples, i) => buf.copyToChannel(samples as Float32Array<ArrayBuffer>, i));
     return buf;
 }
 
@@ -83,40 +82,17 @@ const decoded = await audioContext.decodeAudioData(data);
 }
 
 export class AudioHandler {
-    private recording: Float32Array;
     private dt: number;
 
-    constructor(dtime: number, size: number) {
-        this.recording = new Float32Array(size);
+    constructor(dtime: number) {
         this.dt = dtime;
-        console.log("recording for ", this.dt * size, "seconds");
-    }
-
-    // getters
-    get recording_buffer(): Float32Array
-    {
-        return this.recording;
-    }
-
-    get recording_size(): number
-    {
-        return this.recording.length;
-    }
-
-    public record(data: Float32Array, offset: number = 0): void {
-        if (offset < 0 || offset + data.length > this.recording_size) {
-            throw new Error(
-                `recording out of bounds: writing ${data.length} samples at ${offset}, size is ${this.recording_size}`
-            );
-        }
-        this.recording.set(data, offset);
     }
 
     // one-pole lowpass: y[i] = y[i-1] + alpha * (x[i] - y[i-1])
     // alpha = 1 - exp(-2*pi*fc*dt) matches the analog RC cutoff at fc
     private lowpass(data: Float32Array, cutoffHz: number, stages: number = 1): Float32Array {
         const alpha = 1 - Math.exp(-2 * Math.PI * cutoffHz * this.dt);
-        let out = Float32Array.from(data);   // copy, don't touch this.recording
+        let out = Float32Array.from(data);   // copy, don't touch og
 
         for (let s = 0; s < stages; s++) {
             let y = out[0];                  // start at first sample to avoid a startup transient
@@ -157,26 +133,31 @@ export class AudioHandler {
         return out;
     }
 
-    public save_recording(
+        // sim-rate samples -> lowpassed, resampled, optionally normalized samples at fsOut
+    public process(data: Float32Array, fsOut: number, lowpassHz?: number, normalize = true): Float32Array {
+        let src = data;
+        if (lowpassHz !== undefined) {
+            src = this.lowpass(src, Math.min(lowpassHz, 0.45 * fsOut), 2);
+        }
+        const out = this.resample(src, fsOut);
+
+        if (normalize) {
+            let peak = 0;
+            for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+            if (peak > 0) for (let i = 0; i < out.length; i++) out[i] /= peak;
+        }
+        return out;
+    }
+
+    // exports to a wav file and downloads
+    public save_recording(data: Float32Array,
         name: string = "recording",
         normalize: boolean = true,
         fsOut: number = 44100,
         lowpassHz?: number
     ): void {
-        let src = this.recording;
-        if (lowpassHz !== undefined) {
-            src = this.lowpass(src, lowpassHz, 2);   // 2 stages = 12 dB/octave
-        }
-        const data = this.resample(src, fsOut);
-
-        const n = data.length;
-
-        let peak = 1;
-        if (normalize) {
-            peak = 0;
-            for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(data[i]));
-            if (peak === 0) peak = 1;
-        }
+        const data_resampled = this.process(data, fsOut, lowpassHz, normalize);
+        const n = data_resampled.length;
 
         const dataBytes = n * 2;
         const buf = new ArrayBuffer(44 + dataBytes);
@@ -196,7 +177,7 @@ export class AudioHandler {
         str(36, "data"); v.setUint32(40, dataBytes, true);
 
         for (let i = 0; i < n; i++) {
-            const s = Math.max(-1, Math.min(1, data[i] / peak));
+            const s = Math.max(-1, Math.min(1, data_resampled[i]));
             v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
         }
 
@@ -208,12 +189,6 @@ export class AudioHandler {
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-    }
-
-    public print_recording()
-    {
-        // print time based data to the console
-        console.log(this.recording);
     }
 
 }

@@ -5,6 +5,7 @@ import {FDTD_2D} from "./fdtd_2d"
 import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
 import { ThunderSound } from "./thunder_sound";
 import { assert } from "../utils/util";
+import { AudioHandler, bufferFromSamples, audioContext } from "./sound";
 
 const FLT_ERR = 1e-3;
 export class ThunderSoundSolver2D
@@ -12,15 +13,20 @@ export class ThunderSoundSolver2D
     // wrapper for the fdtd 2d solver, that creates the grid based on the camera position and the position of the thunder
     fdtd: FDTD_2D;
 
-    mCamPos: Vec3;
-    mLand: Land_Precomputation;
+    private mAudioHandler: AudioHandler;
+    private mLand: Land_Precomputation;
+    private mThunder: ThunderSound;
+    private mData?: Float32Array; //  is filled with 0s initially. When this.simulate() is called, it is populated with raw unprocessed sound data. size numiters
 
-    dt : number;
-    mThunder: ThunderSound;
+    private boltWidth: number = 1.0; // radius of bolt point in meters (world space), aka width of bolt
+
+    // TRANSFORMS FROM WORLD TO GRID
 
     private world2gridmat!: Mat3Arg; // maps a point in world space in meters to cellx and celly positions. third point is how far point sits from slice plane. Defined in define_2D_slice
     private gridoriginworld!: Vec3; // world position of bottom left corner cell (0,0)
 
+    // FOR TERRAIN
+    
     // terrain height map lookup (the land texture is a square array centered on the world origin)
     private readonly landCellSize: number = 0.1;  // meters per texel, this is arbitrarily set currently TODO: set based on land buffer size
     private landRowLength: number;
@@ -29,27 +35,32 @@ export class ThunderSoundSolver2D
     private readonly groundDepth: number = 1; // solid ground kept below the lowest terrain point / mic / source
     private readonly headroom: number = 1; // air kept above the highest terrain point / mic / source
 
+    
+    private simulated: boolean = false;
+
 
     // TODO: change thunder to a thundersound object at some point
     constructor(camW: Vec3, thundersound: ThunderSound, land: Land_Precomputation, cellSize: number = 0.1, numiters: number = 1024)
     {
         this.mThunder = thundersound;
         this.mLand = land;
-        this.mCamPos = camW;
         this.landRowLength = Math.floor(Math.sqrt(land.landTextureArray.length));
+        this.mData = new Float32Array(numiters);
+
 
         const padding: number = 5;
+        
         // determine dimx and dim y
-
-       
-
         const dims = this.define_2D_slice(camW, this.mThunder.boundsMin, this.mThunder.boundsMax, cellSize, padding);
 
         this.fdtd = new FDTD_2D(dims[0], dims[1], cellSize, 0.00204, numiters, padding);
         console.log("dims", dims[0], dims[1]);
 
-        this.dt = this.fdtd.dtime;
-    
+        this.mAudioHandler = new AudioHandler(this.fdtd.dtime);
+
+        console.log("recording for: ", this.fdtd.dtime * numiters, " seconds");
+
+
         this.set_solid(dims, padding); // also writes into fdtd
 
         // project world positions of lightning onto 2d grid
@@ -227,9 +238,36 @@ export class ThunderSoundSolver2D
         return vec3.transformMat3(vec3.subtract(worldPos, this.gridoriginworld), this.world2gridmat);
     }
 
-    async simulate(debug:boolean = true): Promise<Float32Array> {
+    async simulate(debug:boolean = true): Promise<void> {
         // call fdtd to simulate
-    return await this.fdtd.start_simulation(debug);
+    this.mData = await this.fdtd.start_simulation(debug);
+    this.simulated = true;
    }
+
+   // WARNING: ONLY CALL THESE AFTER SIMUALTE FINISHES
+   // downloads recording
+   public download_recording(use_lowpass: boolean = true): void {
+    if (!this.simulated) {
+        console.log("HAVE NOT CALLED simulate(), WILL NOT DOWNLOAD");
+        return;
+    }
+    console.log("downloading");
+    if (use_lowpass)
+        this.mAudioHandler.save_recording(this.mData, "sim", true, 44100, FDTD.c / (10 * this.fdtd.dspace));
+    else
+         this.mAudioHandler.save_recording(this.mData, "sim");
+   }
+
+    public get_recording(): AudioBuffer | undefined {
+        if (!this.simulated) {
+            console.log("have not called simulate(), no recording to get");
+            return undefined;
+        }
+        const fs = audioContext.sampleRate;   // import from sound.ts
+        const samples = this.mAudioHandler.process(
+            this.mData!, fs, FDTD.c / (10 * this.fdtd.dspace), true
+        );
+        return bufferFromSamples([samples], fs);
+    }
 
 }
