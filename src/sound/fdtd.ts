@@ -49,9 +49,9 @@ export abstract class FDTD {
 
     protected abstract make_pml(n: number, m: number, R: number): Float32Array; // makes the pml on the CPU. n - layer thickness, in cells m - polynormial order 2-3, R - target reflection
 
-    public abstract start_simulation():  Promise<Float32Array>; // runs the compute shader
+    public abstract  start_simulation(debug: boolean):  Promise<Float32Array>; // runs the compute shader
 
-    public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Int32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
+    public abstract inject_sound_at(positions: Int32Array, pressures: Float32Array, times: Float32Array): void; // user can input in sounds at certain times per positions and pressures, this will be buffered into the gpu
 
     public abstract populate_solid_buffer(mask: Float32Array, admittance: number): void;
 
