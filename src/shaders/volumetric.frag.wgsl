@@ -348,7 +348,7 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 1.0;
+    let maxY = 2.0;
     let maxX = 100.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
@@ -514,7 +514,7 @@ fn main(in: FragInput) -> Output {
   var capturedBoltForeground = false;
   var boltForegroundColor = vec3f(0.0);
   var boltForegroundDensity = 0.0;
-  var dx = 0.9; // cloud density (uniform across cloud for now)
+  var dx = 2.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
   var css = vec3(0.9, 0.9, 0.9); // cloud base color
@@ -573,16 +573,16 @@ fn main(in: FragInput) -> Output {
       // txss = txms;
 
       //SINGLE SCATTERING NAIVE BELOW
-      for(var j = 0; j < 10; j++) {
-        var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
-        if (shadowRayCloudSample > 0.0) {
-          txss += dx *lg;
-        }
-        currMarchPos_ShadowRay += shadowRayDir*stepFactor;
-      }
+      // for(var j = 0; j < 10; j++) {
+      //   var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
+      //   if (shadowRayCloudSample > 0.0) {
+      //     txss += dx *lg;
+      //   }
+      //   currMarchPos_ShadowRay += shadowRayDir*stepFactor;
+      // }
 
       // SINGLE SCATTERING USING GRID
-      //txss = currPosSSContribution;
+      txss = currPosSSContribution;
       
       var dp = 10.0 / txss;
       var L = 0.0795774 * dp * pow(0.5 + 0.5 * dv, dp); // 1/4pi * dp
@@ -699,7 +699,7 @@ fn main(in: FragInput) -> Output {
   if (boltInFront) {
     let foreground = select(accumulatedCloudColor, boltForegroundColor, capturedBoltForeground);
     let density = select(accumulatedDensity, boltForegroundDensity, capturedBoltForeground);
-    let boltVisibility = 1.0 - density / 3.0;
+    let boltVisibility = max(0.0, 1.0 - density / 7.0);
     let boltLight = objectColor.rgb * boltVisibility;
     finalSkyColor = mix(finalSkyColor, foreground + boltLight, vec3f(boltBrightness));
     bloomSource = max(boltLight, vec3f(0.0)) * boltBrightness;

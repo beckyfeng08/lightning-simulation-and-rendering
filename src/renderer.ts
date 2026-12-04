@@ -128,7 +128,6 @@ export abstract class Renderer {
         this.dt = deltaTime;
         this.camera.onFrame(deltaTime);
         // skips for additional performance in editing mode
-        if (this.usesLightGrid) this.lightGrid_precomputation.onFrame(time);
         
 
         this.draw();

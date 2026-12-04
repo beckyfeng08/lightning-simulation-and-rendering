@@ -18,9 +18,34 @@ struct LightningBoltPoints {
     points: array<vec4f>,
 };
 
+struct BoltOffset {
+    pointOffset: u32,
+    pointCount: u32,
+    timingIndex: u32,
+    padding: u32,
+};
+
+struct BoltTiming {
+    appearAt: f32,
+    duration: f32,
+    maximumDepth: f32,
+    ready: f32,
+};
+
+struct LightningPlayback {
+    time: f32,
+    disappearAfter: f32,
+    stayVisible: f32,
+    padding: f32,
+};
+
 @group(${bindGroup_uniforms}) @binding(0) var<storage, read_write> lightGridTextureSet: LightTextureSet;
 @group(${bindGroup_uniforms}) @binding(1) var<uniform> time: f32;
 @group(${bindGroup_uniforms}) @binding(2) var<storage, read> cloudTextureSet: CloudTextureSet;
+@group(${bindGroup_uniforms}) @binding(3) var<storage, read> lightningBoltList: array<BoltOffset>;
+@group(${bindGroup_uniforms}) @binding(4) var<storage, read> lightningTiming: array<BoltTiming>;
+@group(${bindGroup_uniforms}) @binding(5) var<uniform> lightningPlayback: LightningPlayback;
+@group(${bindGroup_uniforms}) @binding(6) var<storage, read> lightningPositions: array<vec4f>;
 
 
 fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
@@ -30,7 +55,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*20.0;
+  var factoredPos = pos*28.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -109,23 +134,18 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
     var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
     var possibleNegativePos = vec3(position.x - halfRow, position.y - halfRowY, position.z - halfRow);
-    var unfactoredPos = possibleNegativePos / 14.0;
+    var unfactoredPos = possibleNegativePos / 28.0;
 
 
     // BELOW VARS NEED TO MATCH  VOLUMETRIC EXACTLY
-    var lightningPointsArray = array<vec3f, 2>();
-    var lightningPointsArraySize = 2;
-    lightningPointsArray[0] = vec3(0.0,5.0,0.0);
-    lightningPointsArray[1] = vec3(0.0,-5.0,0.0);
-
-    var outside_cloud_stepFactor = 0.1;
-    var inside_cloud_stepFactor = 0.04;
+    var outside_cloud_stepFactor = 0.04;
+    var inside_cloud_stepFactor = 0.02;
 
     let lightPos = vec3(0.0,25.0,0.0);
 
     var occlusionFactor = 1.0;  // along primary ray
     var accumulatedDensity = 0.0; //used to early terminate ray at max density
-    var dx = 0.9; // cloud density (uniform across cloud for now)
+    var dx = 2.9; // cloud density (uniform across cloud for now)
     var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
     var currMarchPos_ShadowRay = unfactoredPos;
