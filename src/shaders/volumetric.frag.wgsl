@@ -25,22 +25,22 @@ struct LightTextureSet {
     numElements: u32,
     rowSize: u32,
     rowSizeY: u32,
-    cloudTexture: array<f32, 340*340*70>,
-    lightningTexture1: array<f32, 340*340*70>,
-    lightningTexture2: array<f32, 340*340*70>,
-    lightningTexture3: array<f32, 340*340*70>,
-    lightningTexture4: array<f32, 340*340*70>,
-    lightningTexture5: array<f32, 340*340*70>,
-    lightningTexture6: array<f32, 340*340*70>,
-    lightningTexture7: array<f32, 340*340*70>,
-    lightningTexture8: array<f32, 340*340*70>,
-    lightningTexture9: array<f32, 340*340*70>,
-    lightningTexture10: array<f32, 340*340*70>,
-    lightningTexture11: array<f32, 340*340*70>,
-    lightningTexture12: array<f32, 340*340*70>,
-    lightningTexture13: array<f32, 340*340*70>,
-    lightningTexture14: array<f32, 340*340*70>,
-    lightningTexture15: array<f32, 340*340*70>,
+    cloudTexture: array<f32, 280*280*100>,
+    lightningTexture1: array<f32, 280*280*100>,
+    lightningTexture2: array<f32, 280*280*100>,
+    lightningTexture3: array<f32, 280*280*100>,
+    lightningTexture4: array<f32, 280*280*100>,
+    lightningTexture5: array<f32, 280*280*100>,
+    lightningTexture6: array<f32, 280*280*100>,
+    lightningTexture7: array<f32, 280*280*100>,
+    lightningTexture8: array<f32, 280*280*100>,
+    lightningTexture9: array<f32, 280*280*100>,
+    lightningTexture10: array<f32, 280*280*100>,
+    lightningTexture11: array<f32, 280*280*100>,
+    lightningTexture12: array<f32, 280*280*100>,
+    lightningTexture13: array<f32, 280*280*100>,
+    lightningTexture14: array<f32, 280*280*100>,
+    lightningTexture15: array<f32, 280*280*100>,
 }
 
 struct BoltOffset {
@@ -267,7 +267,7 @@ fn random1(p : f32) -> f32 {
 fn convertVec3ToCloudTexIndexOriginal(pos: vec3f) -> i32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*28.0;
+  var factoredPos = pos*15.0;
   return i32(floor(factoredPos.x+halfRow) + floor(factoredPos.y+halfRowY)*f32(cloudTextureSet.rowSize) + floor(factoredPos.z+halfRow)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY));
 }
 
@@ -278,7 +278,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*28.0;
+  var factoredPos = pos*15.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -317,10 +317,10 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   return final_interp;
 }
 
-fn trilinearInterpolatePosToLightTexture(pos: vec3f, lightText: ptr<storage, array<f32, 340*340*70>, read>) -> f32 {
+fn trilinearInterpolatePosToLightTexture(pos: vec3f, lightText: ptr<storage, array<f32, 280*280*100>, read>) -> f32 {
   var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
   var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
-  var factoredPos = pos*28.0;
+  var factoredPos = pos*15.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -363,11 +363,11 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 1.3;
-    let maxX = 100.0;
+    let maxY = 3.8;
+    let maxX = 13.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
-    let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
-    let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
+    let noiseLimitAugmentX = 0.4 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
+    let noiseLimitAugmentZ = 0.4 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
     var totalAugment = max(noiseLimitAugmentY, noiseLimitAugmentX);
     totalAugment = max(totalAugment, noiseLimitAugmentZ);
     if (currPos.y > -maxY && currPos.y < maxY ) {

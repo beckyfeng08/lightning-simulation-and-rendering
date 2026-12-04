@@ -9,22 +9,22 @@ struct LightTextureSet {
     numElements: u32,
     rowSize: u32,
     rowSizeY: u32,
-    cloudTexture: array<f32, 340*340*70>,
-    lightningTexture1: array<f32, 340*340*70>,
-    lightningTexture2: array<f32, 340*340*70>,
-    lightningTexture3: array<f32, 340*340*70>,
-    lightningTexture4: array<f32, 340*340*70>,
-    lightningTexture5: array<f32, 340*340*70>,
-    lightningTexture6: array<f32, 340*340*70>,
-    lightningTexture7: array<f32, 340*340*70>,
-    lightningTexture8: array<f32, 340*340*70>,
-    lightningTexture9: array<f32, 340*340*70>,
-    lightningTexture10: array<f32, 340*340*70>,
-    lightningTexture11: array<f32, 340*340*70>,
-    lightningTexture12: array<f32, 340*340*70>,
-    lightningTexture13: array<f32, 340*340*70>,
-    lightningTexture14: array<f32, 340*340*70>,
-    lightningTexture15: array<f32, 340*340*70>,
+    cloudTexture: array<f32, 280*280*100>,
+    lightningTexture1: array<f32, 280*280*100>,
+    lightningTexture2: array<f32, 280*280*100>,
+    lightningTexture3: array<f32, 280*280*100>,
+    lightningTexture4: array<f32, 280*280*100>,
+    lightningTexture5: array<f32, 280*280*100>,
+    lightningTexture6: array<f32, 280*280*100>,
+    lightningTexture7: array<f32, 280*280*100>,
+    lightningTexture8: array<f32, 280*280*100>,
+    lightningTexture9: array<f32, 280*280*100>,
+    lightningTexture10: array<f32, 280*280*100>,
+    lightningTexture11: array<f32, 280*280*100>,
+    lightningTexture12: array<f32, 280*280*100>,
+    lightningTexture13: array<f32, 280*280*100>,
+    lightningTexture14: array<f32, 280*280*100>,
+    lightningTexture15: array<f32, 280*280*100>,
 }
 
 struct LightningBoltPoints {
@@ -70,7 +70,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*28.0;
+  var factoredPos = pos*15.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -112,8 +112,8 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
-    let maxY = 1.3;
-    let maxX = 100.0;
+    let maxY = 3.8;
+    let maxX = 13.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -149,7 +149,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
     var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
     var possibleNegativePos = vec3(position.x - halfRow, position.y - halfRowY, position.z - halfRow);
-    var unfactoredPos = possibleNegativePos / 28.0;
+    var unfactoredPos = possibleNegativePos / 15.0;
 
 
     // BELOW VARS NEED TO MATCH  VOLUMETRIC EXACTLY
