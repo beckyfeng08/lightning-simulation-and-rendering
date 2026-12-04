@@ -472,7 +472,7 @@ fn main(in: FragInput) -> Output {
 
   // adaptive ray marching variables
   // was 0.04 and 0.02
-  var outside_cloud_stepFactor = 0.4;
+  var outside_cloud_stepFactor = 0.04;
   var inside_cloud_stepFactor = 0.02;
 
   let rayOrigin = cameraUniforms.cameraPos.xyz;
@@ -514,7 +514,7 @@ fn main(in: FragInput) -> Output {
   var capturedBoltForeground = false;
   var boltForegroundColor = vec3f(0.0);
   var boltForegroundDensity = 0.0;
-  var dx = 3.9; // cloud density (uniform across cloud for now)
+  var dx = 0.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
   var css = vec3(0.9, 0.9, 0.9); // cloud base color

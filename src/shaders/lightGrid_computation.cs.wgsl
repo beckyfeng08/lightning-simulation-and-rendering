@@ -125,7 +125,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
 
     var occlusionFactor = 1.0;  // along primary ray
     var accumulatedDensity = 0.0; //used to early terminate ray at max density
-    var dx = 3.9; // cloud density (uniform across cloud for now)
+    var dx = 0.9; // cloud density (uniform across cloud for now)
     var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
     var currMarchPos_ShadowRay = unfactoredPos;
