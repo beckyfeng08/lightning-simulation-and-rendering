@@ -689,7 +689,7 @@ fn main(in: FragInput) -> Output {
   }
 
   // occlude sky behind cloud instead of just adding to it
-  let cloudOcclusionToSky = (1.0 - (accumulatedDensity/3.0));
+  let cloudOcclusionToSky = (1.0 - (accumulatedDensity/7.0));
   var background = finalSkyColor;
   if (landPos.a > 0.0) {
     background = landColor;
