@@ -112,10 +112,25 @@ export class AudioHandler {
         this.recording.set(data, offset);
     }
 
+    // one-pole lowpass: y[i] = y[i-1] + alpha * (x[i] - y[i-1])
+    // alpha = 1 - exp(-2*pi*fc*dt) matches the analog RC cutoff at fc
+    private lowpass(data: Float32Array, cutoffHz: number, stages: number = 1): Float32Array {
+        const alpha = 1 - Math.exp(-2 * Math.PI * cutoffHz * this.dt);
+        let out = Float32Array.from(data);   // copy, don't touch this.recording
+
+        for (let s = 0; s < stages; s++) {
+            let y = out[0];                  // start at first sample to avoid a startup transient
+            for (let i = 0; i < out.length; i++) {
+                y += alpha * (out[i] - y);
+                out[i] = y;
+            }
+        }
+        return out;
+    }
+
     // resample to a fixed rate so pitch doesn't depend on dt
-    private resample(fsOut: number): Float32Array {
+    private resample(data: Float32Array, fsOut: number): Float32Array {
         const ratio = 1 / this.dt / fsOut;       // sim samples per output sample
-        const data = this.recording;
         const n = data.length;
         const outLen = Math.floor(n / ratio);
         const out = new Float32Array(outLen);
@@ -142,8 +157,18 @@ export class AudioHandler {
         return out;
     }
 
-    public save_recording(name: string = "recording", normalize: boolean = true, fsOut: number = 44100): void {
-        const data = this.resample(fsOut);
+    public save_recording(
+        name: string = "recording",
+        normalize: boolean = true,
+        fsOut: number = 44100,
+        lowpassHz?: number
+    ): void {
+        let src = this.recording;
+        if (lowpassHz !== undefined) {
+            src = this.lowpass(src, lowpassHz, 2);   // 2 stages = 12 dB/octave
+        }
+        const data = this.resample(src, fsOut);
+
         const n = data.length;
 
         let peak = 1;
