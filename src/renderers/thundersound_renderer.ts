@@ -28,7 +28,7 @@ export class sound2Renderer extends renderer.Renderer {
         super(stage);
 
         // 1. set up dx - the voxel spacing, and specify numiters (how many pieces of recording data)
-        const dx =  0.3;
+        const dx =  0.2;
         const numiters = 10000; // 2 seconds
 
         // EXPERIMENT: dummy positions, pressures, times
@@ -157,13 +157,7 @@ export class sound2Renderer extends renderer.Renderer {
        
 
         const times = new Float32Array(n).fill(0);
-        const pres = new Float32Array(n).fill(-100); // expansion of space causes acoustic thunder
-         for (let i = 0; i < n; i++) {
-            let idx = i * 3 + 1; // get second idx
-            boltPoints[idx] *= 2.0; // scale up
-            // vary pressures
-            pres[i] -= Math.random() * 1000; // vary pressures
-        }
+        const pres = new Float32Array(n).fill(-6000); // each channel of thunder is ~6000 kPa, also expansion of space so neg pressure
         
         // 2. set up thundersound object
 

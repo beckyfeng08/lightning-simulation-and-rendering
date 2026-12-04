@@ -18,7 +18,7 @@ export class ThunderSoundSolver2D
     private mThunder: ThunderSound;
     private mData?: Float32Array; //  is filled with 0s initially. When this.simulate() is called, it is populated with raw unprocessed sound data. size numiters
 
-    private boltWidth: number = 1.0; // radius of bolt point in meters (world space), aka width of bolt
+    private boltWidthWorld: number = 0.05; // width of bolt in meters, 1-2 inches long (here it is 2 inches)
 
     // TRANSFORMS FROM WORLD TO GRID
 
@@ -53,7 +53,10 @@ export class ThunderSoundSolver2D
         // determine dimx and dim y
         const dims = this.define_2D_slice(camW, this.mThunder.boundsMin, this.mThunder.boundsMax, cellSize, padding);
 
-        this.fdtd = new FDTD_2D(dims[0], dims[1], cellSize, 0.00204, numiters, padding);
+       const sourceDims: Vec3 = this.world2grid(vec3.create(this.boltWidthWorld, this.boltWidthWorld, 0.0)); // width and height of one bolt point source
+
+        this.fdtd = new FDTD_2D(dims[0], dims[1], sourceDims, cellSize, 0.00204, numiters, padding);
+
         console.log("dims", dims[0], dims[1]);
 
         this.mAudioHandler = new AudioHandler(this.fdtd.dtime);
@@ -78,6 +81,7 @@ export class ThunderSoundSolver2D
         this.fdtd.set_mic_at(m[0] + FLT_ERR, m[1] + FLT_ERR);
 
         console.log(this.mThunder.times); // check to see that elements are sorted but no biggie if not, we may want to make an atomic counter in the gpu side at some point bc it currently checks the whole sound buffer
+
 
         this.fdtd.inject_sound_at(thunderpos_projected, this.mThunder.pointPressures, this.mThunder.times);
 
@@ -266,7 +270,8 @@ export class ThunderSoundSolver2D
         const fs = audioContext.sampleRate;   // import from sound.ts
         const samples = this.mAudioHandler.process(
             this.mData!, fs, FDTD.c / (10 * this.fdtd.dspace), true
-        );
+        ); // normalize so we can hear things
+
         return bufferFromSamples([samples], fs);
     }
 

@@ -50,15 +50,14 @@ fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
     let r = (1.f - solid[idx].y * 343.2 * 1.204) / (1.f + solid[idx].y * 343.2 * 1.204);
     if (solid[idx].x != 0) {return vec4f(r,r,r, 1); } // color of landscape is what R is set to
 
-    let p = sqrt(abs(pressures[idx].z) / 100);
+    let p = abs(pressures[idx].z) * 100;
 
     // Adjust this depending on the pressure range.
 
     // Signed pressure mapped to [0, 1].
-    let v = p;
 
     // Blue = negative pressure, red = positive pressure.
-    let color = vec3f(v, v, 0);
+    let color = vec3f(p, p, p);
 
     return vec4f(color, 1.0);
 }
