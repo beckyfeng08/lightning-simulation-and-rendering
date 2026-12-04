@@ -30,44 +30,46 @@ const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, 
 const secondBolt = addLightningBolt(stage, lightning);
 secondBolt.startPoint.z = -4;
 secondBolt.endPoint.z = -6;
-secondBolt.startPoint.y = -1;
+secondBolt.startPoint.y = 0;
 secondBolt.endPoint.y = -10;
 secondBolt.reveal.appearAt = 1;
 secondBolt.regenerate(secondBolt.params);
 const thirdBolt = addLightningBolt(stage, secondBolt);
 thirdBolt.startPoint.z = 4;
 thirdBolt.endPoint.z = 7;
-thirdBolt.startPoint.y = -1;
-thirdBolt.endPoint.y = -9;
+thirdBolt.endPoint.y = -17;
 thirdBolt.reveal.appearAt = 2;
 thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
-let currentMode: string | undefined;
 
-const renderModes = { all: 'all',
-    Animation: 'cloud', Editing: 'lightning', Lightning: 'lightning-only', sound: 'sound', sound2: 'sound2'
+const renderModes = {
+    all: 'all',
+    Animation: 'animation',
+    Editing: 'editing',
+    'Lightning Only': 'lightning-only',
+    sound: 'sound',
+    sound2: 'sound2',
 };
 
 function setRenderer(mode: string, startPlayback = false) {
-    if (mode === currentMode) return;
     renderer?.stop();
-    currentMode = mode;
 
     switch (mode) {
-        case renderModes.Animation:
-            renderer = new cloudRenderer(stage, () => {
-                stage.lightningPlaybackTime = 0;
-                setRenderer(renderModes.Editing);
-            }, { waitForBolts: startPlayback });
-            break;
+        // temporary for now. 2nd param is there because the editing and animation buttons are in cloud_renderers ui. will take that out today
         case renderModes.Editing:
             renderer = new cloudRenderer(stage, () => {
                 stage.lightningPlaybackTime = 0;
                 setRenderer(renderModes.Animation, true);
-            }, { editing: true });
+            }, { mode: 'editing' });
             break;
-        case renderModes.Lightning:
+        case renderModes.Animation:
+            renderer = new cloudRenderer(stage, () => {
+                stage.lightningPlaybackTime = 0;
+                setRenderer(renderModes.Editing);
+            }, { mode: 'animation', waitForBolts: startPlayback });
+            break;
+        case renderModes['Lightning Only']:
             stage.lightningPlaybackTime = 0;
             renderer = new lightningRenderer(stage);
             break;
@@ -80,6 +82,7 @@ function setRenderer(mode: string, startPlayback = false) {
         case renderModes.all:
             renderer = new allRenderer(stage);
     }
+    //keeps the renderer drop down in sync, will change this later once i rework the UI. shouldn't effect the meat for ur code
     renderParams.mode = mode;
     rendererModeInput.refresh();
 }
@@ -100,7 +103,7 @@ const PARAMS = {
 // Tweakpane: easily adding tweak control for parameters.
 
 // see alltogether_renderer for what to do to add your own ui controls
-const renderParams = {mode: renderModes.Lightning};
+const renderParams = {mode: renderModes.Editing};
 const selectorPane = createPane('Renderer');
 const rendererModeInput = selectorPane.addInput(renderParams, 'mode', {options: renderModes});
 rendererModeInput.on('change', (ev) => setRenderer(ev.value));

@@ -43,18 +43,25 @@ export class cloudRenderer extends renderer.Renderer {
 
     bloom: LightningBloom;
     bloomSettings = { strength: 2 };
-    private editing: boolean;
-    private waitingForBolts: boolean;
-    private boltGizmos?: BoltGizmos;
 
-    constructor(stage: Stage, onNavigate: () => void, { editing = false, waitForBolts = false } = {}) {
+    editing: boolean;
+    waitingForBolts: boolean;
+    boltGizmos?: BoltGizmos;
+
+    constructor(
+        stage: Stage,
+        onNavigate: () => void,
+        options: { mode: 'editing' } | { mode: 'animation'; waitForBolts: boolean },
+    ) {
         super(stage);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
+        const editing = options.mode === 'editing';
         this.editing = editing;
-        this.waitingForBolts = waitForBolts;
+        this.waitingForBolts = options.mode === 'animation' && options.waitForBolts;
         this.usesLightGrid = !editing;
 
+        // button for switching modes will change later
         this.pane = createPane(editing ? 'Editing' : 'Animation');
         this.pane.addButton({ title: editing ? 'Animate' : 'Back to editing' }).on('click', () => {
             if (editing) {
@@ -70,9 +77,7 @@ export class cloudRenderer extends renderer.Renderer {
             onNavigate();
         });
         this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
-        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => {
-            this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity);
-        });
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity));
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
@@ -81,6 +86,7 @@ export class cloudRenderer extends renderer.Renderer {
         lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
         this.lightningDrawing.addControls(lightningControls, true, !editing);
         if (editing) {
+            //adding bolt gizmos for just editing
             this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
                 this.camera, () => this.pane?.refresh(), bolt => {
                     if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);

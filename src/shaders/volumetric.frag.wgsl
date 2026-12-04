@@ -348,8 +348,8 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 1.3;
-    let maxX = 9.0;
+    let maxY = 1.0;
+    let maxX = 100.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
     let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
@@ -428,7 +428,7 @@ fn main(in: FragInput) -> Output {
 
   let fragPosUV = vec2(in.fragPos.x/cameraUniforms.screenX, in.fragPos.y/cameraUniforms.screenY);
 
-  var maxRayMarchDistance = 50.0;
+  var maxRayMarchDistance = 30.0;
 
   let lightPos = vec3(0.0, 25.0,0.0);
 
@@ -443,7 +443,7 @@ fn main(in: FragInput) -> Output {
     lightningDist = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
     // we should do this later because now lightning bolts can be transparent. wanna keep raymarching for something opaque
     //maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
-    objectColor = vec4f(1.0,0.8,1.0, 1.0);
+    objectColor = vec4f(0.7,0.7,1.0, 1.0);
   }
   if(landPos.a > 0.0) {
     landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
@@ -471,12 +471,9 @@ fn main(in: FragInput) -> Output {
   
 
   // adaptive ray marching variables
-  var outside_cloud_stepFactor = 0.04;
+  // was 0.04 and 0.02
+  var outside_cloud_stepFactor = 0.4;
   var inside_cloud_stepFactor = 0.02;
-  if (editingPreview != 0u) {
-    outside_cloud_stepFactor = 0.2;
-    inside_cloud_stepFactor = 0.2;
-  }
 
   let rayOrigin = cameraUniforms.cameraPos.xyz;
   let rayDir = normalize(in.vertPos.xyz - rayOrigin).xyz;
@@ -484,7 +481,7 @@ fn main(in: FragInput) -> Output {
   var stepFactor = outside_cloud_stepFactor;
   var currMarchPos = rayOrigin + rayDir*0.001;
 
-  var finalSkyColor = vec3(0.05,0.14,0.23);
+  var finalSkyColor = vec3(0.05,0.14,0.23)*0.5;
   var accumulatedCloudColor = vec3(0.0);
   //finalSkyColor = vec3(0.0);
 
@@ -517,7 +514,7 @@ fn main(in: FragInput) -> Output {
   var capturedBoltForeground = false;
   var boltForegroundColor = vec3f(0.0);
   var boltForegroundDensity = 0.0;
-  var dx = 0.9; // cloud density (uniform across cloud for now)
+  var dx = 3.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
   var css = vec3(0.9, 0.9, 0.9); // cloud base color
@@ -542,7 +539,7 @@ fn main(in: FragInput) -> Output {
       capturedBoltForeground = true;
     }
     if (primaryRayCloudSample > 0.0 && editingPreview != 0u) {
-      // Editing uses the same density field with a fixed cloud color.
+      // editing uses the same density field with a fixed cloud color
       let transmittance = exp(-dx * lg);
       accumulatedCloudColor += vec3f(0.44, 0.50, 0.59) * occlusionFactor * (1.0 - transmittance);
       occlusionFactor *= transmittance;
@@ -671,14 +668,14 @@ fn main(in: FragInput) -> Output {
 
           // add to total color 
           // just playing around with other colors. get rid of the last one if u want it just white
-          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05*lightBrightness *vec3f(1.0, 0.8, 1.0);
+          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05*lightBrightness;
         }
       }
 
-
+/*
     }
 
-    if (primaryRayCloudSample > 0.0) {
+    if (primaryRayCloudSample > 0.0) {*/
       // early ray termination if max density reached
       // COMMENT OUT BELOW TO REMOVE EARLY RAY TERMINATION
       accumulatedDensity += dx *lg;
@@ -697,7 +694,7 @@ fn main(in: FragInput) -> Output {
   if (landPos.a > 0.0) {
     background = landColor;
   }
-  finalSkyColor = cloudOcclusionToSky * background + accumulatedCloudColor;
+  finalSkyColor =  cloudOcclusionToSky * background + accumulatedCloudColor;
   var bloomSource = vec3f(0.0);
   if (boltInFront) {
     let foreground = select(accumulatedCloudColor, boltForegroundColor, capturedBoltForeground);

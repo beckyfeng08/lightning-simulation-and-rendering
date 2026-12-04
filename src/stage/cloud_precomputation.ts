@@ -7,8 +7,8 @@ import { Camera } from "./camera";
 export class Cloud_Precomputation {
     private camera: Camera;
 s
-    static readonly textureRowSize = 340; // x and z row length
-    static readonly textureRowSizeY = 70; // y row length
+    static readonly textureRowSize = 400; // x and z row length
+    static readonly textureRowSizeY = 50; // y row length
     static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSizeY*Cloud_Precomputation.textureRowSize;
 
     cloudTextureArray = new Float32Array(Cloud_Precomputation.totalTextureElements);

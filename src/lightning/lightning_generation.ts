@@ -188,8 +188,8 @@ export class LightningGeneration {
     get thunderSound() { return this.generatedThunderSound; }
 
     params = { ...defaultLightningParameters };
-    startPoint = { x: 0, y: 4.5, z: 0 };
-    endPoint = { x: 0, y: 0, z: 0 };
+    startPoint = { x: 0, y: 0, z: 0 };
+    endPoint = { x: 0, y: -16, z: 0 };
 
     private pointTuple(point: { x: number; y: number; z: number }): [number, number, number] {
         return [point.x, point.y, point.z];
