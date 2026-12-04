@@ -9,15 +9,7 @@ export class ThunderSound {
     private bboxmin: Vec3; // bbox min of lightning in world coords
     private bboxmax: Vec3; // bbox max
 
-    // FOR PLAYBACK
-    private recording!: Float32Array; // IDK if we need this, but keep around just in case
 
-  // READ: When a lightning bolt gets instantiated, the following two objects will get instanitated as well:
-  // ThunderSound
-  // ThunderSoundSolver2D
-  // The ThunderSoundSolver2D class requires a ThunderSound object to pass in, and will project the 3d world positions of the lightning (this.positions) onto its 2d slice. (You don't have to touch this, but just to give you context of what it does)
-  // We also need the bbox min and bbox max in order to determine how large to make the 2d grid slice.
-  // I'm also thinking after the ThunderSoundSolver2D gets done simulating, it writes the recording into this.recording, and we can therefore keep all the thundersound objects, then play it back during the caching real-time lightning/cloud sim, but haven't fully thought the details out for this. (You also don't have to touch this part either/worry about it either.)
     constructor(worldpos_arr:Float32Array, pressures_arr: Float32Array, times_arr: Float32Array) {
 
        assert(worldpos_arr.length% 3 == 0, "thundersound world positions input does not divide by 3");
