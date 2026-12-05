@@ -19,7 +19,7 @@ export class ThunderSoundSolver2D
     private mThunder: ThunderSound;
     private mData?: Float32Array; //  is filled with 0s initially. When this.simulate() is called, it is populated with raw unprocessed sound data. size numiters
 
-    private boltWidthWorld: number = 2.0; // width of pressure in meters (doing gaussian, this is a heuristic based on what we are listening to)
+    private boltWidthWorld: number = 3.0; // width of pressure in meters acoustic wave is within a few meters or less from lightning channel
 
     // TRANSFORMS FROM WORLD TO GRID
 
