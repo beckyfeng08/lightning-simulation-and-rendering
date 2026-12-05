@@ -437,6 +437,14 @@ export class FDTD_2D extends FDTD {
 
     // THESE GETTERS WERE MOSTLY USED FOR THE SOUND DEBUG VISUALIZER BUT USE THESE AS U WISH
     // getters, uniforms
+    destroy() {
+        for (const buffer of [
+            this.dev_uniforms, this.dev_sources, this.dev_pressures, this.dev_velocities,
+            this.dev_solids, this.dev_step, this.dev_recording, this.dev_pml,
+            this.recording, this.pressure_staging,
+        ]) buffer.destroy();
+    }
+
     get dims() {return [this.dimx, this.dimy]; }
     get camposgrid() { return [this.micpos[0], this.micpos[1]]}
 

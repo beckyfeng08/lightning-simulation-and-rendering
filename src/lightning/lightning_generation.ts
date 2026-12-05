@@ -183,7 +183,6 @@ export const defaultLightningParameters: LightningParameters = {
 
 export class LightningGeneration {
     private generatedThunderSound?: ThunderSound;
-    private thunderTiming = { appearAt: 0, duration: 0 };
 
     get thunderSound() { return this.generatedThunderSound; }
 
@@ -499,9 +498,7 @@ export class LightningGeneration {
             const values = new Float32Array(data);
             const status = integers[1];
             this.maximumDepth = integers[3];
-            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes, 
-                // this.reveal.appearAt,
-                this.thunderTiming.duration, this.maximumDepth);
+            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes);
             Object.assign(this.debugInfo, {
                 nodeCount: integers[0],
                 status: status === 1 ? 'Endpoint reached' : status === 2 ? 'Node capacity reached' : 'Generation stopped',
@@ -532,11 +529,6 @@ export class LightningGeneration {
     }
 
     updateReveal(deltaTime: number, duration: number, revealTime?: number, brightness = 1) {
-        const appearAt = this.reveal.appearAt;
-        if (appearAt !== this.thunderTiming.appearAt || duration !== this.thunderTiming.duration) {
-            this.thunderTiming = { appearAt, duration };
-            this.generatedThunderSound?.updateTimes(appearAt, duration, this.maximumDepth);
-        }
         if (!this.revealReady) {
             return;
         }

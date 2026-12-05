@@ -96,6 +96,9 @@ export abstract class Renderer {
     protected usesLightGrid = true;
     protected pane?: Pane;
 
+    //height info but make sure this completed before handing off to sound
+    protected readonly landReady: Promise<void>;
+
     protected prevTime: number = 0;
     protected dt:  number = 0;
     private frameRequestId: number;
@@ -106,7 +109,7 @@ export abstract class Renderer {
         this.land = stage.land;
 
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
-        this.land.calculateLandBuffer(0.0);
+        this.landReady = this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
         this.cloud_precomputation.onFrame(0.0, cloudDensity);
     }

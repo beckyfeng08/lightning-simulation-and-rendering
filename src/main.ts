@@ -27,7 +27,7 @@ const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_prec
 //where we will store the buffers for position, animation, and indexing
 const lightningSceneBuffers = new LightningSceneBuffers(device);
 const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land, lightningSceneBuffers);
-const secondBolt = addLightningBolt(stage, lightning);
+/*const secondBolt = addLightningBolt(stage, lightning);
 secondBolt.startPoint.z = -4;
 secondBolt.endPoint.z = -6;
 secondBolt.startPoint.y = 0;
@@ -39,7 +39,7 @@ thirdBolt.startPoint.z = 4;
 thirdBolt.endPoint.z = 7;
 thirdBolt.endPoint.y = -17;
 thirdBolt.reveal.appearAt = 2;
-thirdBolt.regenerate(thirdBolt.params);
+thirdBolt.regenerate(thirdBolt.params);*/
 
 var renderer: Renderer | undefined;
 const cloudSettings = { cloudDensity: 0.7, bloomStrength: 2 };
@@ -53,22 +53,22 @@ const renderModes = {
     sound2: 'sound2',
 };
 
-function setRenderer(mode: string, startPlayback = false) {
+function setRenderer(mode: string) {
     renderer?.stop();
 
     switch (mode) {
         // temporary for now. 2nd param is there because the editing and animation buttons are in cloud_renderers ui. will take that out today
         case renderModes.Editing:
             renderer = new cloudRenderer(stage, () => {
-                stage.lightningPlaybackTime = 0;
-                setRenderer(renderModes.Animation, true);
+                setRenderer(renderModes.Animation);
             }, { mode: 'editing' }, cloudSettings);
             break;
         case renderModes.Animation:
+            stage.lightningPlaybackTime = 0;
             renderer = new cloudRenderer(stage, () => {
                 stage.lightningPlaybackTime = 0;
                 setRenderer(renderModes.Editing);
-            }, { mode: 'animation', waitForBolts: startPlayback }, cloudSettings);
+            }, { mode: 'animation' }, cloudSettings);
             break;
         case renderModes['Lightning Only']:
             stage.lightningPlaybackTime = 0;

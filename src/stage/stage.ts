@@ -13,6 +13,7 @@ export class Stage {
 
     // now have a list of lightning bolts instead of just one
     readonly lightningBolts: LightningGeneration[];
+    readonly thunderRecordings = new Map<LightningGeneration, AudioBuffer>();
 
     // for animating lightning
     readonly lightningTiming = { revealDuration: 2, disappearAfter: 2, stayVisible: false };
