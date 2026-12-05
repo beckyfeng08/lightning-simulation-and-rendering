@@ -24,7 +24,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         // 1. set up dx - the voxel spacing, and specify numiters (how many pieces of recording data)
         const dx =  0.3; // in meters
-        const numiters = 20000;
+        const numiters = 10000;
 
         // EXPERIMENT: dummy positions, pressures, times
         const n = 119;

@@ -51,7 +51,7 @@ fn get_face_vb(idx1: u32, idx2: u32) -> f32 {
 }
 
 // check to see that elements are sorted but no biggie if not, we may want to make an atomic counter in the gpu side at some point bc it currently checks the whole sound buffer
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn inject_sound_in_grid(@builtin(global_invocation_id) g: vec3<u32>)
 {
     // Injects each source as a 2D gaussian kernel centered on source.pos.
