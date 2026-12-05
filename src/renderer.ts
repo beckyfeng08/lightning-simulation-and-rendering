@@ -100,7 +100,7 @@ export abstract class Renderer {
     protected dt:  number = 0;
     private frameRequestId: number;
 
-    constructor(stage: Stage) {
+    constructor(stage: Stage, cloudDensity = 0.7) {
         this.camera = stage.camera;
         this.cloud_precomputation = stage.cloud_precomputation;
         this.land = stage.land;
@@ -108,7 +108,7 @@ export abstract class Renderer {
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
         this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
-        this.cloud_precomputation.onFrame(0.0, 0.7);
+        this.cloud_precomputation.onFrame(0.0, cloudDensity);
     }
 
     stop(): void {
@@ -136,7 +136,3 @@ export abstract class Renderer {
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
     }
 }
-
-
-
-   
