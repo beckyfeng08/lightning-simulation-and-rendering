@@ -3,9 +3,9 @@ import { Stage } from '../stage/stage';
 import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
 import { ThunderSound } from '../sound/thunder_sound';
 import sounddebug from '../shaders/sound/sound_debug_visualizer.wgsl';
-import { audioContext } from '../sound/sound';
+import { play } from '../sound/sound';
 import { SIM_TO_METERS } from '../sound/units';
-import { Vec3, vec3 } from 'wgpu-matrix';
+import { vec3 } from 'wgpu-matrix';
 
 export class sound2Renderer extends renderer.Renderer {
 
@@ -15,8 +15,6 @@ export class sound2Renderer extends renderer.Renderer {
     vertexBuffer: GPUBuffer;
 
     dev_pressureBuffer: GPUBuffer;
-
-
 
     solver: ThunderSoundSolver2D;
 
@@ -36,12 +34,11 @@ export class sound2Renderer extends renderer.Renderer {
 
         const boltPointsMeters = boltPoints.map(v => v * SIM_TO_METERS); // Float32Array.map keeps the type
        
-        const times = new Float32Array(n).fill(0);
         const pres = new Float32Array(n).fill(-6000); // each channel of thunder is ~6000 pa, also expansion of space so neg pressure
         
         // 2. set up thundersound object
 
-        const ts = new ThunderSound(boltPointsMeters, pres, times); // everythingin metric system
+        const ts = new ThunderSound(boltPointsMeters, pres); // everythingin metric system
 
         // 3. set up solver
         const camera_pos_meters = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
@@ -161,13 +158,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         const recording: AudioBuffer = this.solver.get_recording();
 
-        if (recording) {
-            await audioContext.resume();  // browsers suspend the context until a user gesture
-            const src = audioContext.createBufferSource();
-            src.buffer = recording;
-            src.connect(audioContext.destination);
-            src.start();
-        }
+        play(recording);
     }
 
 
@@ -177,7 +168,7 @@ export class sound2Renderer extends renderer.Renderer {
 
       // TODO: check https://pubs.aip.org/aip/jpr/article/54/4/043101/3373738/Speed-of-sound-in-humid-air-Accurate-thermodynamic for speed of sound with humidity, delays are ~ 0.01 seconds on oom
 
-    // THIS IS ONLY FOR THE DEBUG VIEW, IRRELEVANT TO ACUTALLY SIMULATE
+    // IGNORE BELOW; THIS IS ONLY FOR THE DEBUG VIEW, IRRELEVANT TO ACUTALLY SIMULATE
     override draw() {
 
          // Upload the updated data to the GPU buffer

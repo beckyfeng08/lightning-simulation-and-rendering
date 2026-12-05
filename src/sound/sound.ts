@@ -13,18 +13,16 @@ export async function resumeAudio() {
 }
 
 // TODO: tom, use this to play the actual AudioBuffer object
-async function play(buffer: AudioBuffer, volume: number = 1.0)
+export async function play(buffer: AudioBuffer)
 {
     await resumeAudio();
 
     const src = audioContext.createBufferSource();
-    const gain = audioContext.createGain();
-    gain.gain.value = volume;
-
     src.buffer = buffer;
-    src.connect(gain).connect(audioContext.destination);
+    src.connect(audioContext.destination);
 
     src.start();
+
 }
 
 // float32array[] -> AudioBuffer

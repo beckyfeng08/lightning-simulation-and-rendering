@@ -240,17 +240,17 @@ export class ThunderSoundSolver2D
     }
 
     // worldpos to (cell x, cell y, offset)
-    public world2grid(worldPos: Vec3): Vec3 {
+    private world2grid(worldPos: Vec3): Vec3 {
         return vec3.transformMat3(vec3.subtract(worldPos, this.gridoriginworld), this.world2gridmat);
     }
 
-    async simulate(debug:boolean = true): Promise<void> {
+async simulate(debug:boolean = true): Promise<void> {
         // call fdtd to simulate
     this.mData = await this.fdtd.start_simulation(debug);
     this.simulated = true;
    }
 
-   // WARNING: ONLY CALL THESE AFTER SIMUALTE FINISHES
+   // WARNING: ONLY CALL THESE AFTER SIMULATE FINISHES
    // downloads recording
    public download_recording(use_lowpass: boolean = true): void {
     if (!this.simulated) {
