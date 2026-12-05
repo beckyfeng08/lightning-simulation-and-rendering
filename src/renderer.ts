@@ -49,6 +49,7 @@ export async function initWebGPU() {
             maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage,
             maxComputeInvocationsPerWorkgroup: adapter.limits.maxComputeInvocationsPerWorkgroup
         },
+        requiredFeatures: ['timestamp-query']
     }
     );
 
@@ -111,7 +112,7 @@ export abstract class Renderer {
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
         this.landReady = this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
-        this.cloud_precomputation.onFrame(cloudSeed, cloudDensity);
+        this.cloud_precomputation.computeClouds(cloudSeed, cloudDensity);
     }
 
     stop(): void {

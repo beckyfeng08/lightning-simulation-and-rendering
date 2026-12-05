@@ -474,13 +474,7 @@ fn main(in: FragInput) -> Output {
   if (boltInFront && boltBrightness >= 1.0) {
     maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
   } else if (landPos.a > 0.0) {
-    let colorGradient = distance(lightPos, landPos.xyz)-25;
-      //objectColor = vec4f(landNorm.xyz, 1.0);
-      landColor = vec3f(0.1,0.3,0.3);
-      let lambertian = abs(dot(landNorm.xyz, normalize(lightPos-landPos.xyz)));
-      landColor = vec3f(0.3,0.3,0.3);
-      landColor = landColor * (lambertian*0.5 + .5);
-      //landColor = landNorm.xyz;
+      landColor = landNorm.xyz;
   }
 
   
