@@ -36,13 +36,10 @@ export class cloudRenderer extends renderer.Renderer {
     lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
-    params = { cloudDensity: 0.7 };
-
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
 
     bloom: LightningBloom;
-    bloomSettings = { strength: 2 };
 
     editing: boolean;
     waitingForBolts: boolean;
@@ -52,8 +49,9 @@ export class cloudRenderer extends renderer.Renderer {
         stage: Stage,
         onNavigate: () => void,
         options: { mode: 'editing' } | { mode: 'animation'; waitForBolts: boolean },
+        private settings: { cloudDensity: number; bloomStrength: number },
     ) {
-        super(stage);
+        super(stage, settings.cloudDensity);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
         const editing = options.mode === 'editing';
@@ -76,14 +74,14 @@ export class cloudRenderer extends renderer.Renderer {
             }
             onNavigate();
         });
-        this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
-        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity));
+        this.pane.addInput(settings, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, settings.cloudDensity));
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+        lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
         this.lightningDrawing.addControls(lightningControls, true, !editing);
         if (editing) {
             //adding bolt gizmos for just editing
@@ -553,7 +551,7 @@ export class cloudRenderer extends renderer.Renderer {
 
         renderPass.end();
         // we bloom after the cloud pass and add it back to our original img
-        this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
+        this.bloom.render(encoder, canvasTextureView, this.settings.bloomStrength);
         this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
