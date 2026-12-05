@@ -55,10 +55,9 @@ export class FDTD_2D extends FDTD {
     private readonly stepsPerInterval: number = 256;
 
 
-
     constructor(
         resx:number, resy:number, sourceDims: Vec3,
-        dx: number= 0.1, dt: number= 0.00206, numiters: number = 1000, padding:number = 8,  maxsrcs: number = 1024)
+        dx: number= 0.3, dt: number= 0.00206, numiters: number = 1000, padding:number = 8,  maxsrcs: number = 1024)
     {
         // regular constructor stuff
         super(dx, dt, numiters);

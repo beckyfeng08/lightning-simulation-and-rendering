@@ -1,5 +1,8 @@
 import {Mat3Arg, mat3, vec3, Vec3} from "wgpu-matrix";
 import { assert } from "../utils/util";
+import { SIM_TO_METERS } from '../sound/units';
+
+ // THUNDER SOUND UNIT IS IN METERS
 export class ThunderSound {
     private n; // number of points in the positions, pressures, time buffer
     private positions: Float32Array; // size 3 * n, unit: meters. array of 3d positions world space
@@ -35,7 +38,7 @@ export class ThunderSound {
 
     static fromPointBuffer(data: ArrayBuffer, byteOffset: number, 
         // appearAt: number,
-        revealDuration: number, maximumDepth: number): ThunderSound {
+        revealDuration: number, maximumDepth: number,  unitsToMeters: number = SIM_TO_METERS): ThunderSound {
         // the GPU export stores a count, padding, then one vec4 per main channel point
         const pointCount = new Uint32Array(data, byteOffset, 1)[0];
         const gpuPoints = new Float32Array(data, byteOffset + 16, pointCount * 4);
@@ -44,9 +47,9 @@ export class ThunderSound {
         for (let point = 0; point < pointCount; point++) {
             const source = point * 4;
             const destination = point * 3;
-            worldPositions[destination] = gpuPoints[source];
-            worldPositions[destination + 1] = gpuPoints[source + 1];
-            worldPositions[destination + 2] = gpuPoints[source + 2];
+            worldPositions[destination] = gpuPoints[source] * unitsToMeters;
+            worldPositions[destination+1] = gpuPoints[source+1] * unitsToMeters;
+            worldPositions[destination+2] = gpuPoints[source+2] * unitsToMeters;
         }
 
         const pressures = new Float32Array(pointCount).fill(100);

@@ -6,6 +6,7 @@ import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
 import { ThunderSound } from "./thunder_sound";
 import { assert } from "../utils/util";
 import { AudioHandler, bufferFromSamples, audioContext } from "./sound";
+import { SIM_TO_METERS } from "./units";
 
 const FLT_ERR = 1e-3;
 export class ThunderSoundSolver2D
@@ -18,7 +19,7 @@ export class ThunderSoundSolver2D
     private mThunder: ThunderSound;
     private mData?: Float32Array; //  is filled with 0s initially. When this.simulate() is called, it is populated with raw unprocessed sound data. size numiters
 
-    private boltWidthWorld: number = 0.05; // width of bolt in meters, 1-2 inches long (here it is 2 inches)
+    private boltWidthWorld: number = 2.0; // width of pressure in meters (doing gaussian, this is a heuristic based on what we are listening to)
 
     // TRANSFORMS FROM WORLD TO GRID
 
@@ -28,8 +29,8 @@ export class ThunderSoundSolver2D
     // FOR TERRAIN
     
     // terrain height map lookup (the land texture is a square array centered on the world origin)
-    private readonly landCellSize: number = 0.1;  // meters per texel, this is arbitrarily set currently TODO: set based on land buffer size
-    private landRowLength: number;
+    private landRowLength = Land_Precomputation.textureRowSize; // 2000
+    private landCellSize  = Land_Precomputation.sceneUnitsPerTexel * SIM_TO_METERS; // 50 m per texel
 
     // extra room in the slice, in meters
     private readonly groundDepth: number = 1; // solid ground kept below the lowest terrain point / mic / source
@@ -48,13 +49,14 @@ export class ThunderSoundSolver2D
         this.mData = new Float32Array(numiters);
 
 
-        const padding: number = 5;
+        const padding: number = 8;
         
         // determine dimx and dim y
         const dims = this.define_2D_slice(camW, this.mThunder.boundsMin, this.mThunder.boundsMax, cellSize, padding);
 
-       const sourceDims: Vec3 = this.world2grid(vec3.create(this.boltWidthWorld, this.boltWidthWorld, 0.0)); // width and height of one bolt point source
-
+       const w = Math.max(1, Math.round(this.boltWidthWorld / cellSize));
+        const sourceDims: Vec3 = vec3.create(w, w, 0.0);
+        
         this.fdtd = new FDTD_2D(dims[0], dims[1], sourceDims, cellSize, 0.00204, numiters, padding);
 
         console.log("dims", dims[0], dims[1]);
@@ -100,7 +102,7 @@ export class ThunderSoundSolver2D
         const landZ = Math.floor(wz / this.landCellSize) + halfRow;
 
         if (landX < 0 || landX >= this.landRowLength || landZ < 0 || landZ >= this.landRowLength) { return -Infinity; }
-        return this.mLand.landTextureArray[landZ * this.landRowLength + landX];
+        return this.mLand.landTextureArray[landZ * this.landRowLength + landX] * Land_Precomputation.heightScale * SIM_TO_METERS;    
     }
 
     // Takes the cross section defined by define_2D_slice, makes a buffer for solids, then calls populate_solid_buffer in FDTD_2D.ts
