@@ -12,7 +12,7 @@ struct FragmentOutput
 @fragment
 fn main(in: FragmentInput) -> FragmentOutput {
     var out: FragmentOutput;
-    out.color = vec4f(in.lightningPos, 1.0);
+    out.color = vec4f(in.lightningPos, in.color.r);
     return out;
 }
 

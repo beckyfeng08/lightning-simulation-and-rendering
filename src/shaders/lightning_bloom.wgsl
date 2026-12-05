@@ -14,11 +14,9 @@ fn fullscreen(@builtin(vertex_index) index: u32) -> FullscreenVertex {
     return FullscreenVertex(vec4f(position, 0.0, 1.0), position * vec2f(0.5, -0.5) + vec2f(0.5));
 }
 
-@fragment
-fn composite(in: FullscreenVertex) -> @location(0) vec4f {
+fn sampleHalo(uv: vec2f) -> vec3f {
     // Additive glow from James and O'Rorke, Real-Time Glow, GPU Gems, Ch. 21.
     // https://developer.nvidia.com/gpugems/gpugems/part-iv-image-processing/chapter-21-real-time-glow
-    let bolt = textureSampleLevel(sourceTexture, imageSampler, in.uv, 0.0).rgb;
     let spacing = vec2f(2.0) / vec2f(textureDimensions(sourceTexture));
     let weights = array(1.0, 9.0, 36.0, 84.0, 126.0, 126.0, 84.0, 36.0, 9.0, 1.0);
     var halo = vec3f(0.0);
@@ -26,10 +24,21 @@ fn composite(in: FullscreenVertex) -> @location(0) vec4f {
         for (var y = 0; y < 10; y++) {
             for (var x = 0; x < 10; x++) {
                 let offset = (vec2f(f32(x), f32(y)) - vec2f(4.5)) * spacing;
-                halo += textureSampleLevel(sourceTexture, imageSampler, in.uv + offset, 0.0).rgb
+                halo += textureSampleLevel(sourceTexture, imageSampler, uv + offset, 0.0).rgb
                     * weights[x] * weights[y];
             }
         }
     }
-    return vec4f(vec3f(0.0, 0.0, 0.3) + bolt + halo * (bloomSettings.x / 262144.0), 1.0);
+    return halo * (bloomSettings.x / 262144.0);
+}
+
+@fragment
+fn composite(in: FullscreenVertex) -> @location(0) vec4f {
+    let bolt = textureSampleLevel(sourceTexture, imageSampler, in.uv, 0.0).rgb;
+    return vec4f(vec3f(0.0, 0.0, 0.3) + bolt + sampleHalo(in.uv), 1.0);
+}
+
+@fragment
+fn addHalo(in: FullscreenVertex) -> @location(0) vec4f {
+    return vec4f(sampleHalo(in.uv), 0.0);
 }

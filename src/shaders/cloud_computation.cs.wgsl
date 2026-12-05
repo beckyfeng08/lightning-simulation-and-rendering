@@ -1,11 +1,13 @@
 struct CloudTextureSet {
     numElements: u32,
     rowSize: u32,
+    rowSizeY: u32,
     cloudTexture: array<f32>
 }
 
 @group(${bindGroup_uniforms}) @binding(0) var<storage, read_write> cloudTextureSet: CloudTextureSet;
 @group(${bindGroup_uniforms}) @binding(1) var<uniform> time: f32;
+@group(${bindGroup_uniforms}) @binding(2) var<uniform> cloudDensityUniform: f32;
 
 
 fn random3( p : vec3f) -> vec3f {
@@ -189,21 +191,21 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
         return;
     }
 
-    let scaledTime = time / 5000.f;
+    let scaledTime = (time%8000) / 5000.f;
 
     let x = cloudTexElementIdx % cloudTextureSet.rowSize;
-    let y = floor(f32((cloudTexElementIdx/cloudTextureSet.rowSize)% cloudTextureSet.rowSize));
-    let z = floor(f32(cloudTexElementIdx/(cloudTextureSet.rowSize*cloudTextureSet.rowSize)));
+    let y = floor(f32((cloudTexElementIdx/cloudTextureSet.rowSize)% cloudTextureSet.rowSizeY));
+    let z = floor(f32(cloudTexElementIdx/(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY)));
     let position = vec3(f32(x),f32(y),f32(z));
 
     var worley = WorleyNoise3D(position.xyz /1.0, 0.1);
     var perlin = PerlinNoise(position.xyz /60.0);
     var fbm_freq = 0.055;
-    var fbmVal = fbm3D(position.x*fbm_freq+200.0, position.y*fbm_freq, position.z*fbm_freq);
+    var fbmVal = fbm3D(position.x*fbm_freq+200.0 + scaledTime*100.0, position.y*fbm_freq, position.z*fbm_freq);
 
     var arrayVal = (1.0 - worley)*perlin + 0.8*perlin + 1.5*fbmVal;
     var cloudVal = ((1.0 - worley)+ fbmVal)*0.5;
-    cloudTextureSet.cloudTexture[cloudTexElementIdx] = fbmVal;
+    cloudTextureSet.cloudTexture[cloudTexElementIdx] = fbmVal*(cloudDensityUniform+0.3);
 
     
 }
