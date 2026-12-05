@@ -17,13 +17,30 @@ struct CameraUniforms {
 struct CloudTextureSet {
     numElements: u32,
     rowSize: u32,
+    rowSizeY: u32,
     cloudTexture: array<f32>
 }
 
 struct LightTextureSet {
     numElements: u32,
     rowSize: u32,
-    cloudTexture: array<f32>
+    rowSizeY: u32,
+    cloudTexture: array<f32, 280*280*100>,
+    lightningTexture1: array<f32, 280*280*100>,
+    lightningTexture2: array<f32, 280*280*100>,
+    lightningTexture3: array<f32, 280*280*100>,
+    lightningTexture4: array<f32, 280*280*100>,
+    lightningTexture5: array<f32, 280*280*100>,
+    lightningTexture6: array<f32, 280*280*100>,
+    lightningTexture7: array<f32, 280*280*100>,
+    lightningTexture8: array<f32, 280*280*100>,
+    lightningTexture9: array<f32, 280*280*100>,
+    lightningTexture10: array<f32, 280*280*100>,
+    lightningTexture11: array<f32, 280*280*100>,
+    lightningTexture12: array<f32, 280*280*100>,
+    lightningTexture13: array<f32, 280*280*100>,
+    lightningTexture14: array<f32, 280*280*100>,
+    lightningTexture15: array<f32, 280*280*100>,
 }
 
 struct BoltOffset {
@@ -47,6 +64,12 @@ struct LightningPlayback {
     padding: f32,
 };
 
+// NOTE we use a struct so that we can have our pass output 2 outputs that go to diff locations
+struct Output {
+    @location(0) sceneColor: vec4f,
+    @location(1) bloomSource: vec4f,
+};
+
 @group(${bindGroup_uniforms}) @binding(0) var<uniform> cameraUniforms: CameraUniforms;
 @group(${bindGroup_uniforms}) @binding(1) var<storage, read>  cloudTextureSet: CloudTextureSet;
 @group(${bindGroup_uniforms}) @binding(2) var<storage, read>  lightGridTextureSet: LightTextureSet;
@@ -59,6 +82,8 @@ struct LightningPlayback {
 @group(1) @binding(1) var lightningPositionTexSampler: sampler;
 @group(1) @binding(2) var landPositionTex: texture_2d<f32>;
 @group(1) @binding(3) var landPositionTexSampler: sampler;
+@group(1) @binding(4) var landColorTex: texture_2d<f32>;
+@group(1) @binding(5) var landColorTexSampler: sampler;
 
 struct FragInput
 {
@@ -241,21 +266,23 @@ fn random1(p : f32) -> f32 {
 
 fn convertVec3ToCloudTexIndexOriginal(pos: vec3f) -> i32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
-  var factoredPos = pos*6.0;
-  return i32(floor(factoredPos.x+halfRow) + floor(factoredPos.y+halfRow)*f32(cloudTextureSet.rowSize) + floor(factoredPos.z+halfRow)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSize));
+  var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
+  var factoredPos = pos*15.0;
+  return i32(floor(factoredPos.x+halfRow) + floor(factoredPos.y+halfRowY)*f32(cloudTextureSet.rowSize) + floor(factoredPos.z+halfRow)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY));
 }
 
 fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
-  return i32(floor(pos.x) + floor(pos.y)*f32(cloudTextureSet.rowSize) + (floor(pos.z)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSize) % f32(cloudTextureSet.rowSize*cloudTextureSet.rowSize*cloudTextureSet.rowSize)));
+  return i32(floor(pos.x) + floor(pos.y)*f32(cloudTextureSet.rowSize) + (floor(pos.z)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY) % f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY*cloudTextureSet.rowSize)));
 }
 
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
-  var factoredPos = pos*12.0;
-  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRow), floor(factoredPos.z+halfRow));
+  var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
+  var factoredPos = pos*15.0;
+  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
-  if(flooredPos.x > f32(cloudTextureSet.rowSize) || flooredPos.y > f32(cloudTextureSet.rowSize) || flooredPos.z > f32(cloudTextureSet.rowSize) ||
+  if(flooredPos.x > f32(cloudTextureSet.rowSize) || flooredPos.y > f32(cloudTextureSet.rowSizeY) || flooredPos.z > f32(cloudTextureSet.rowSize) ||
   flooredPos.x < 0.0 || flooredPos.y < 0.0 || flooredPos.z < 0.0) {
     return 0.0;
   }
@@ -290,13 +317,14 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   return final_interp;
 }
 
-fn trilinearInterpolatePosToLightTexture(pos: vec3f, index: i32) -> f32 {
+fn trilinearInterpolatePosToLightTexture(pos: vec3f, lightText: ptr<storage, array<f32, 280*280*100>, read>) -> f32 {
   var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
-  var factoredPos = pos*12.0;
-  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRow), floor(factoredPos.z+halfRow));
+  var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
+  var factoredPos = pos*15.0;
+  var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
-  if(flooredPos.x > f32(lightGridTextureSet.rowSize) || flooredPos.y > f32(lightGridTextureSet.rowSize) || flooredPos.z > f32(lightGridTextureSet.rowSize) ||
+  if(flooredPos.x > f32(lightGridTextureSet.rowSize) || flooredPos.y > f32(lightGridTextureSet.rowSizeY) || flooredPos.z > f32(lightGridTextureSet.rowSize) ||
   flooredPos.x < 0.0 || flooredPos.y < 0.0 || flooredPos.z < 0.0) {
     return 0.0;
   }
@@ -314,11 +342,11 @@ fn trilinearInterpolatePosToLightTexture(pos: vec3f, index: i32) -> f32 {
   var corner_111 = convertVec3ToCloudTexIndex(vec3(flooredPos.x+1, flooredPos.y+1, flooredPos.z+1));
 
   var x_lerp = factoredPos.x- floor(factoredPos.x);
-  var interp_100 = mix(lightGridTextureSet.cloudTexture[corner_000], lightGridTextureSet.cloudTexture[corner_100], x_lerp);
-  var interp_101 = mix(lightGridTextureSet.cloudTexture[corner_001], lightGridTextureSet.cloudTexture[corner_101], x_lerp);
+  var interp_100 = mix((*lightText)[corner_000], (*lightText)[corner_100], x_lerp);
+  var interp_101 = mix((*lightText)[corner_001], (*lightText)[corner_101], x_lerp);
 
-  var interp_110 = mix(lightGridTextureSet.cloudTexture[corner_010], lightGridTextureSet.cloudTexture[corner_110], x_lerp);
-  var interp_111 = mix(lightGridTextureSet.cloudTexture[corner_011], lightGridTextureSet.cloudTexture[corner_111], x_lerp);
+  var interp_110 = mix((*lightText)[corner_010], (*lightText)[corner_110], x_lerp);
+  var interp_111 = mix((*lightText)[corner_011], (*lightText)[corner_111], x_lerp);
 
   var y_lerp = factoredPos.y- floor(factoredPos.y);
   var interp_020 = mix(interp_100, interp_110, y_lerp);
@@ -335,11 +363,11 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 7.0;
-    let maxX = 7.0;
+    let maxY = 3.8;
+    let maxX = 13.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
-    let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
-    let noiseLimitAugmentZ = 0.3 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
+    let noiseLimitAugmentX = 0.4 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
+    let noiseLimitAugmentZ = 0.4 * (abs(currPos.z)/maxX)*(abs(currPos.z)/maxX);
     var totalAugment = max(noiseLimitAugmentY, noiseLimitAugmentX);
     totalAugment = max(totalAugment, noiseLimitAugmentZ);
     if (currPos.y > -maxY && currPos.y < maxY ) {
@@ -408,77 +436,100 @@ fn atmosphere_S( x : vec3f, lightDir : vec3f) -> f32 {
 } 
 
 
+override editingPreview: u32 = 0u;
+
 @fragment
-fn main(in: FragInput) -> @location(0) vec4<f32> {
+fn main(in: FragInput) -> Output {
 
   let fragPosUV = vec2(in.fragPos.x/cameraUniforms.screenX, in.fragPos.y/cameraUniforms.screenY);
 
   var maxRayMarchDistance = 30.0;
 
+  let lightPos = vec3(0.0, 25.0,0.0);
+
   let lightningPos = textureSample(lightningPositionTex, lightningPositionTexSampler, fragPosUV);
   let landPos = textureSample(landPositionTex, landPositionTexSampler, fragPosUV);
+  let landNorm = textureSample(landColorTex, landColorTexSampler, fragPosUV);
   var objectColor = vec4f(0.0,0.0,0.0, 0.0); // lightning color
+  var landColor = vec3f(0.0);
   var lightningDist = 9999.0;
   var landDist = 9999.0;
   if(lightningPos.a > 0.0) {
     lightningDist = distance(lightningPos.xyz, cameraUniforms.cameraPos.xyz);
-    maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
-    objectColor = vec4f(1.0,0.8,1.0, 1.0);
+    // we should do this later because now lightning bolts can be transparent. wanna keep raymarching for something opaque
+    //maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
+    objectColor = vec4f(0.7,0.7,1.0, 1.0);
   }
   if(landPos.a > 0.0) {
     landDist = distance(landPos.xyz, cameraUniforms.cameraPos.xyz);
-    if (landDist < lightningDist) {
-      objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
-    }
+
+    // moved the calc for the ground color below since we might need to combine the ground color with the bolt color
+    //if (landDist < lightningDist) {
+    //  objectColor = vec4f(0.1,0.21 + 0.2*fbm3D(landPos.x, landPos.y, landPos.z),0.18, 1.0);
+    //}
     maxRayMarchDistance = min(landDist, maxRayMarchDistance);
+  }
+  let boltInFront = lightningPos.a > 0.0 && lightningDist <= landDist;
+  let boltBrightness = lightningPos.a;
+  if (boltInFront && boltBrightness >= 1.0) {
+    maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
+  } else if (landPos.a > 0.0) {
+    let colorGradient = distance(lightPos, landPos.xyz)-25;
+      //objectColor = vec4f(landNorm.xyz, 1.0);
+      landColor = vec3f(0.1,0.3,0.3);
+      let lambertian = abs(dot(landNorm.xyz, normalize(lightPos-landPos.xyz)));
+      landColor = vec3f(0.3,0.3,0.3);
+      landColor = landColor * (lambertian*0.5 + .5);
+      //landColor = landNorm.xyz;
   }
 
   
 
   // adaptive ray marching variables
-  var outside_cloud_stepFactor = 0.1;
-  var inside_cloud_stepFactor = 0.04;
+  // was 0.04 and 0.02
+  var outside_cloud_stepFactor = 0.04;
+  var inside_cloud_stepFactor = 0.02;
 
   let rayOrigin = cameraUniforms.cameraPos.xyz;
   let rayDir = normalize(in.vertPos.xyz - rayOrigin).xyz;
 
-  let lightPos = vec3(0.0, 25.0,0.0);
-
   var stepFactor = outside_cloud_stepFactor;
   var currMarchPos = rayOrigin + rayDir*0.001;
 
-  var finalSkyColor = vec3(0.05,0.14,0.23);
+  var finalSkyColor = vec3(0.05,0.14,0.23)*0.5;
   var accumulatedCloudColor = vec3(0.0);
   //finalSkyColor = vec3(0.0);
 
   // NEXT: IF ANGLE IS POINTING DOWN (Y < 0 ??) then show land color probably
+  var l_i = normalize(lightPos);
+  // should rayDir be negated ?????
+  var tempRayDir = rayDir;
   if(rayDir.y < 0.0) {
-      
+    tempRayDir.y = -1.0 * tempRayDir.y;
   }
-  else {
-    var l_i = normalize(lightPos);
-    // should rayDir be negated ?????
-    var theta = acos(dot(l_i, 1.0*rayDir));
-    // Mie
-    // Rayleigh
-    // Add them together
-    var cameraPos = vec3f(0.0);
-    var light_illuminance = vec3f(1.0, 1.0, 1.0);
-    var currX = cameraPos;
-    for(var i = 0; i < 15; i++) {
-      currX += rayDir*1000.0;
-      var l_scat_mie = mie_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * mie_phaseFunction(theta, 0.8)*light_illuminance;
-      var l_scat_rayleigh = rayleigh_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * rayleigh_phaseFunction(theta)*light_illuminance;
-      // ray march from origin to sky (only a few big steps) for all functions taking in x
-      // NOTE: SIGMA GOES OUTSIDE SUMMATION for different lights
-      //finalSkyColor += (l_scat_mie + l_scat_rayleigh) * 500.0;
-      finalSkyColor += l_scat_mie*0.07 + l_scat_rayleigh*10000.0 + vec3f(mie_sigma_scattering(currX)*.007);
-    }
+  var theta = acos(dot(l_i, 1.0*tempRayDir));
+  // Mie
+  // Rayleigh
+  // Add them together
+  var cameraPos = vec3f(0.0);
+  var light_illuminance = vec3f(1.0, 1.0, 1.0);
+  var currX = cameraPos;
+  for(var i = 0; i < 15; i++) {
+    currX += tempRayDir*1000.0;
+    var l_scat_mie = mie_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * mie_phaseFunction(theta, 0.8)*light_illuminance;
+    var l_scat_rayleigh = rayleigh_sigma_scattering(currX) * atmosphere_T(cameraPos, currX)*atmosphere_S(currX, l_i) * rayleigh_phaseFunction(theta)*light_illuminance;
+    // ray march from origin to sky (only a few big steps) for all functions taking in x
+    // NOTE: SIGMA GOES OUTSIDE SUMMATION for different lights
+    //finalSkyColor += (l_scat_mie + l_scat_rayleigh) * 500.0;
+    finalSkyColor += l_scat_mie*0.04 + l_scat_rayleigh*20000.0 + vec3f(mie_sigma_scattering(currX)*.004);
   }
 
   var occlusionFactor = 1.0;  // along primary ray
   var accumulatedDensity = 0.0; //used to early terminate ray at max density
-  var dx = 0.9; // cloud density (uniform across cloud for now)
+  var capturedBoltForeground = false;
+  var boltForegroundColor = vec3f(0.0);
+  var boltForegroundDensity = 0.0;
+  var dx = 2.9; // cloud density (uniform across cloud for now)
   var lg = inside_cloud_stepFactor;  // length of both primary and shadow ray step
 
   var css = vec3(0.9, 0.9, 0.9); // cloud base color
@@ -495,7 +546,19 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       stepFactor = inside_cloud_stepFactor;
       continue;
     }
-    else if (primaryRayCloudSample > 0.0) {
+    // during the fade keep marching behind the bolt so the background fades in
+    if (boltInFront && boltBrightness < 1.0 && !capturedBoltForeground &&
+        distance(currMarchPos, rayOrigin) >= lightningDist) {
+      boltForegroundColor = accumulatedCloudColor;
+      boltForegroundDensity = accumulatedDensity;
+      capturedBoltForeground = true;
+    }
+    if (primaryRayCloudSample > 0.0 && editingPreview != 0u) {
+      // editing uses the same density field with a fixed cloud color
+      let transmittance = exp(-dx * lg);
+      accumulatedCloudColor += vec3f(0.44, 0.50, 0.59) * occlusionFactor * (1.0 - transmittance);
+      occlusionFactor *= transmittance;
+    } else if (primaryRayCloudSample > 0.0) {
       // TODO: For each light, do this iteration and add to clouds
 
       // basic lighting for "sun"
@@ -507,7 +570,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       var dv = dot(rayDir, shadowRayDir); // dot between primary and shadow ray vectors
       // This is what will be stored in lighting grid
       var gridIndex = convertVec3ToCloudTexIndex(currMarchPos);
-      var currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, 0);
+      var currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.cloudTexture);
       
       // MULTI SCATTERING USING PRECOMPUTED GRID
       // let n = 3; // number of points to sample for multi scattering
@@ -525,7 +588,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       // txss = txms;
 
       //SINGLE SCATTERING NAIVE BELOW
-      // for(var j = 0; j < 17; j++) {
+      // for(var j = 0; j < 10; j++) {
       //   var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
       //   if (shadowRayCloudSample > 0.0) {
       //     txss += dx *lg;
@@ -547,8 +610,7 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
       accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.5;
 
       // was 2 but changes to 7 to see the contribution over the whole bolt better
-      let lightingPointsArraySize: u32 = 2;
-
+      let lightingPointsArraySize: u32 = 5;
       // iterate through lightning (now the list of lighting bolts) point lights and add to cloud
       for (var boltIndex: u32 = 0; boltIndex < arrayLength(&lightningBoltList); boltIndex++) {
         // bolt is the record that will store the offsets for the other buffers we utilize
@@ -564,6 +626,11 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
         if (timing.ready == 0.0 || elapsed < 0.0 ||
             (lightningPlayback.stayVisible == 0.0 && elapsed >= timing.duration + lightningPlayback.disappearAfter)) {
           continue;
+        }
+        var lightBrightness = 1.0;
+        if (lightningPlayback.stayVisible == 0.0 && lightningPlayback.disappearAfter > 0.0) {
+          let timeLeft = timing.duration + lightningPlayback.disappearAfter - elapsed;
+          lightBrightness = clamp(timeLeft / lightningPlayback.disappearAfter, 0.0, 1.0);
         }
 
         // getting the "percentage" of how much the bolt should be revealed
@@ -590,18 +657,76 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
           currMarchPos_ShadowRay = currMarchPos;
           shadowRayDir = normalize(currLightningNodePos - currMarchPos);
-          txss = 0.0; // measure occlusion along shadow ray
+          txss = 0.0001; // measure occlusion along shadow ray
           dv = dot(rayDir, shadowRayDir); // dot between primary and shadow ray vectors
           // This is what will be stored in lighting grid
-          gridIndex = convertVec3ToCloudTexIndex(currMarchPos);
-          currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, 0);
 
 
           //SINGLE SCATTERING NAIVE BELOW
-          for(var j = 0; j < 17; j++) {
-            var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
-            if (shadowRayCloudSample > 0.0) {
-              txss += dx *lg;
+          // for(var j = 0; j < 10; j++) {
+          //   var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
+          //   if (shadowRayCloudSample > 0.0) {
+          //     txss += dx *lg;
+          //   }
+          //   currMarchPos_ShadowRay += shadowRayDir*stepFactor;
+          // }
+
+           // PRECOMPUTED LIGHTING GRID
+          let lightningGridIndex = boltIndex*sampleCount + sampleIndex;
+          if(lightningGridIndex == 0) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture1);
+          }
+          else if(lightningGridIndex == 1) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture2);
+          }
+          else if(lightningGridIndex == 2) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture3);
+          }
+          else if(lightningGridIndex == 3) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture4);
+          }
+          else if(lightningGridIndex == 4) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture5);
+          }
+          else if(lightningGridIndex == 5) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture6);
+          }
+          else if(lightningGridIndex == 6) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture7);
+          }
+          else if(lightningGridIndex == 7) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture8);
+          }
+          else if(lightningGridIndex == 8) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture9);
+          }
+          else if(lightningGridIndex == 9) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture10);
+          }
+          else if(lightningGridIndex == 10) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture11);
+          }
+          else if(lightningGridIndex == 11) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture12);
+          }
+          else if(lightningGridIndex == 12) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture13);
+          }
+          else if(lightningGridIndex == 13) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture14);
+          }
+          else if(lightningGridIndex == 14){
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture15);
+          }
+          txss = currPosSSContribution;
+          // if more than 3 bolts are added, use regular ray marching
+          if(lightningGridIndex > 14) {
+            for(var j = 0; j < 10; j++) {
+              var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
+              if (shadowRayCloudSample > 0.0) {
+                txss += dx *lg;
+              }
+              currMarchPos_ShadowRay += shadowRayDir*stepFactor;
             }
             currMarchPos_ShadowRay += shadowRayDir*stepFactor;
           }
@@ -614,16 +739,19 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
 
 
           // add to total color 
-          // note I also changed it from 0.4 to 0.05 cause it was way 2 bright
-          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05;
+          // just playing around with other colors. get rid of the last one if u want it just white
+          accumulatedCloudColor += occlusionFactor*css*ixss*(1.0-exp(-1.0 * dx *lg))*0.05*lightBrightness;
         }
       }
 
+/*
+    }
 
+    if (primaryRayCloudSample > 0.0) {*/
       // early ray termination if max density reached
       // COMMENT OUT BELOW TO REMOVE EARLY RAY TERMINATION
       accumulatedDensity += dx *lg;
-      if(accumulatedDensity > 3.0) {
+      if(accumulatedDensity > 7.0) {
         break;
       }
     }
@@ -633,14 +761,22 @@ fn main(in: FragInput) -> @location(0) vec4<f32> {
   }
 
   // occlude sky behind cloud instead of just adding to it
-  let cloudOcclusionToSky = (1.0 - (accumulatedDensity/3.0));
-  finalSkyColor = cloudOcclusionToSky*finalSkyColor + accumulatedCloudColor;
-  if(lightningPos.a > 0.0 || landPos.a > 0.0) {
-    let lightningOcclusionFactor = (1.0 - (accumulatedDensity/3.0));
-    finalSkyColor = accumulatedCloudColor + objectColor.xyz*cloudOcclusionToSky;
+  let cloudOcclusionToSky = (1.0 - (accumulatedDensity/7.0));
+  var background = finalSkyColor;
+  if (landPos.a > 0.0) {
+    background = landColor;
   }
-  
+  finalSkyColor =  cloudOcclusionToSky * background + accumulatedCloudColor;
+  var bloomSource = vec3f(0.0);
+  if (boltInFront) {
+    let foreground = select(accumulatedCloudColor, boltForegroundColor, capturedBoltForeground);
+    let density = select(accumulatedDensity, boltForegroundDensity, capturedBoltForeground);
+    let boltVisibility = max(0.0, 1.0 - density / 7.0);
+    let boltLight = objectColor.rgb * boltVisibility;
+    finalSkyColor = mix(finalSkyColor, foreground + boltLight, vec3f(boltBrightness));
+    bloomSource = max(boltLight, vec3f(0.0)) * boltBrightness;
+  }
 
-  return vec4(finalSkyColor.xyz, 1.0);
+  return Output(vec4f(finalSkyColor.xyz, 1.0), vec4f(bloomSource, 1.0));
   
 }

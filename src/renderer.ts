@@ -93,9 +93,10 @@ export abstract class Renderer {
     protected cloud_precomputation: Cloud_Precomputation;
     protected land: Land_Precomputation;
     protected lightGrid_precomputation: LightGrid_Precomputation;
+    protected usesLightGrid = true;
     protected pane?: Pane;
 
-    private prevTime: number = 0;
+    protected prevTime: number = 0;
     protected dt:  number = 0;
     private frameRequestId: number;
 
@@ -107,7 +108,7 @@ export abstract class Renderer {
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
         this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
-        this.cloud_precomputation.onFrame(0.0);
+        this.cloud_precomputation.onFrame(0.0, 0.7);
     }
 
     stop(): void {
@@ -126,7 +127,7 @@ export abstract class Renderer {
         // added this for sound me thinks rebecca? 
         this.dt = deltaTime;
         this.camera.onFrame(deltaTime);
-        this.lightGrid_precomputation.onFrame(time);
+        // skips for additional performance in editing mode
         
 
         this.draw();
