@@ -83,7 +83,7 @@ export class LightningDrawing {
         try {
             bolt.regenerate(bolt.params);
         } catch (error) {
-            bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
+            console.error('Could not regenerate lightning bolt', error);
         }
     }
 
@@ -238,7 +238,7 @@ export class LightningDrawing {
                 selection.bolt = this.stage.lightningBolts.length - 1;
                 rebuild();
             } catch (error) {
-                this.generation.debugInfo.status = error instanceof Error ? error.message : 'Could not add bolt';
+                console.error('Could not add lightning bolt', error);
             }
         });
         pane.addButton({ title: 'Remove selected bolt (keep at least one)' }).on('click', () => {
@@ -252,7 +252,7 @@ export class LightningDrawing {
                 try {
                     bolt.regenerate(bolt.params);
                 } catch (error) {
-                    bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
+                    console.error('Could not regenerate lightning bolt', error);
                 }
             }
         });
@@ -339,13 +339,6 @@ export class LightningDrawing {
         if (showAppearControl) {
             pane.addInput(this.generation.reveal, 'appearAt', { label: 'Appear at (s)', min: 0, step: 0.1 });
         }
-        pane.addMonitor(this.generation.debugInfo, 'status', { label: 'Generation' });
-        pane.addMonitor(this.generation.debugInfo, 'nodeCount', { label: 'Nodes' });
-        pane.addMonitor(this.generation.debugInfo, 'endpointDistance', { label: 'End distance' });
-        pane.addMonitor(this.generation.debugInfo, 'generationMs', { label: 'Generation ms' });
-        pane.addMonitor(this.generation.debugInfo, 'secondaryCount', { label: 'Secondary' });
-        pane.addMonitor(this.generation.debugInfo, 'tertiaryCount', { label: 'Tertiary' });
-        pane.addMonitor(this.generation.debugInfo, 'failedBranches', { label: 'Failed branches' });
     }
 
     render(renderPass: GPURenderPassEncoder, playbackTime?: number) {

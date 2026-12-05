@@ -15,3 +15,61 @@ h1 {
   color:#ccc;
   margin: 30px 30px;
 }
+
+body {
+  background: #000;
+  color: #f4f6fb;
+  font-family: system-ui, sans-serif;
+}
+
+.view-bar {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  max-width: calc(100% - 48px);
+}
+
+.view-bar button {
+  padding: 10px 16px;
+  border: 1px solid #64728a;
+  border-radius: 6px;
+  background: #1d2738;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.view-bar button:hover {
+  background: #303e55;
+}
+
+.view-bar button:focus-visible {
+  outline: 2px solid #b9d5ff;
+  outline-offset: 3px;
+}
+
+#editor-error:empty {
+  display: none;
+}
+
+#editor-error {
+  background: #211419;
+  padding: 8px 12px;
+}
+
+#loading:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: #000;
+}
+
+#loading img {
+  max-width: min(320px, 80vw);
+  max-height: 70vh;
+  object-fit: contain;
+}

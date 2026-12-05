@@ -7,8 +7,19 @@
   </head>
   <body>
     <h1 id="title"></h1>
-    <canvas id="webgpu-canvas" />
-    <audio></audio>
+    <canvas id="webgpu-canvas"></canvas>
+    <section id="editor" class="view-bar" aria-label="Scene editor" hidden>
+      <button id="animate" type="button">Animate</button>
+      <p id="editor-error" role="alert"></p>
+    </section>
+    <section id="loading" role="status" tabindex="-1" hidden>
+      <img src="./videos/loading.gif" alt="" />
+      <span>Loading animation…</span>
+    </section>
+    <section id="playback" class="view-bar" aria-label="Animation playback" hidden>
+      <button id="replay" type="button">Replay</button>
+      <button id="back-to-editor" type="button">Back to editor</button>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

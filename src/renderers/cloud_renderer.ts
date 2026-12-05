@@ -1,11 +1,15 @@
 import * as renderer from '../renderer';
 import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
-import type { SharedLightningBuffers } from '../lightning/lightning_generation';
+import type { LightningGeneration, SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
 import { BoltGizmos } from './bolt_gizmos';
 import { LightningBloom } from './lightning_bloom';
 import {createPane} from '../renderer';
+import { vec3, type Vec3 } from 'wgpu-matrix';
+import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
+import { SIM_TO_METERS } from '../sound/units';
+import { audioContext, resumeAudio } from '../sound/sound';
 import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime} from '../utils/util'
 
 
@@ -47,23 +51,25 @@ export class cloudRenderer extends renderer.Renderer {
     landPipeline: GPURenderPipeline;
 
     bloom: LightningBloom;
-    bloomSettings = { strength: 2 };
 
     editing: boolean;
     waitingForBolts: boolean;
+    readonly ready: Promise<void>;
     boltGizmos?: BoltGizmos;
+    private readonly playedThunder = new Set<LightningGeneration>();
+    private readonly activeThunder = new Set<AudioBufferSourceNode>();
 
     constructor(
         stage: Stage,
-        onNavigate: () => void,
-        options: { mode: 'editing' } | { mode: 'animation'; waitForBolts: boolean },
+        mode: 'editing' | 'animation',
+        private settings: { cloudDensity: number; cloudSeed: number; bloomStrength: number },
     ) {
-        super(stage);
+        super(stage, settings.cloudDensity, settings.cloudSeed);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
-        const editing = options.mode === 'editing';
+        const editing = mode === 'editing';
         this.editing = editing;
-        this.waitingForBolts = options.mode === 'animation' && options.waitForBolts;
+        this.waitingForBolts = !editing;
         this.usesLightGrid = !editing;
 
         // button for switching modes will change later
@@ -86,16 +92,27 @@ export class cloudRenderer extends renderer.Renderer {
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
-        // ui for lightning
-        const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-        this.lightningDrawing.addControls(lightningControls, true, !editing);
+
         if (editing) {
+            this.ready = Promise.resolve();
+            this.pane = createPane('Scene editor');
+            const cloudControls = this.pane.addFolder({ title: 'Clouds' });
+            cloudControls.addInput(settings, 'cloudDensity', { label: 'Cloud density', min: 0, max: 1 });
+            cloudControls.addButton({ title: 'Regenerate clouds' }).on('click', () => {
+                settings.cloudSeed = this.prevTime;
+                this.cloud_precomputation.onFrame(settings.cloudSeed, settings.cloudDensity);
+            });
+            const lightningControls = this.pane.addFolder({ title: 'Lightning' });
+            lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+            this.lightningDrawing.addControls(lightningControls, true, false);
             //adding bolt gizmos for just editing
             this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
                 this.camera, () => this.pane?.refresh(), bolt => {
                     if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
                 });
+        } else {
+            const listener = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
+            this.ready = this.prepareThunder(listener);
         }
 
         const profileData = this.pane.addFolder({title: 'Profiling Information'});
@@ -450,6 +467,12 @@ export class cloudRenderer extends renderer.Renderer {
         const resultBufferCloudRender = makeResultBuffer(renderer.device);
 
         const encoderLightning = renderer.device.createCommandEncoder();
+        if (this.waitingForBolts) {
+            for (const bolt of this.stage.lightningBolts) bolt.compute(encoderLightning);
+            renderer.device.queue.submit([encoderLightning.finish()]);
+            for (const bolt of this.stage.lightningBolts) bolt.afterSubmit();
+            return;
+        }
 
         // Lightning Pass
         const renderPassDescriptorLightning: GPURenderPassDescriptor = {
@@ -468,13 +491,7 @@ export class cloudRenderer extends renderer.Renderer {
             }
         };
 
-        //adding in timing
-        if (this.waitingForBolts && this.stage.lightningBolts.every(bolt =>
-            bolt.revealReady || bolt.debugInfo.status === 'Generation readback failed')) {
-            this.waitingForBolts = false;
-        }
-        // Generate and read back pending bolts before the playback timeline begins.
-        const playbackTime = this.waitingForBolts ? -1 : this.stage.lightningPlaybackTime;
+        const playbackTime = this.stage.lightningPlaybackTime;
         let buffers = this.lightningList;
         if (this.editing) {
             const duration = this.stage.lightningTiming.revealDuration;
@@ -631,7 +648,7 @@ export class cloudRenderer extends renderer.Renderer {
 
         renderPass.end();
         // we bloom after the cloud pass and add it back to our original img
-        this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
+        this.bloom.render(encoder, canvasTextureView, this.settings.bloomStrength);
         this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
         resolveTiming(encoder, querySetCloudRender, resolveBufferCloudRender, resultBufferCloudRender);
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
@@ -642,14 +659,86 @@ export class cloudRenderer extends renderer.Renderer {
                 this.params.cloudRenderNumPasses = this.params.cloudRenderNumPasses + 1;
             }
         })
+        if (!this.editing) {
+            this.playThunder(playbackTime);
+        
         if (!this.editing && !this.waitingForBolts) {
             this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
         }
     }
 
+    replay() {
+        this.stopThunder();
+        this.stage.lightningPlaybackTime = 0;
+        this.prevTime = 0;
+        this.waitingForBolts = false;
+        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+    }
+
+    private playThunder(playbackTime: number) {
+        if (audioContext.state !== 'running') return;
+        for (const bolt of this.stage.lightningBolts) {
+            const buffer = this.stage.thunderRecordings.get(bolt);
+            if (!buffer || this.playedThunder.has(bolt) || playbackTime < bolt.reveal.appearAt) continue;
+
+            const source = audioContext.createBufferSource();
+            source.buffer = buffer;
+            source.connect(audioContext.destination);
+            source.onended = () => {
+                this.activeThunder.delete(source);
+                source.disconnect();
+            };
+            source.start();
+            this.activeThunder.add(source);
+            this.playedThunder.add(bolt);
+        }
+    }
+
+    private stopThunder() {
+        for (const source of this.activeThunder) source.stop();
+        this.activeThunder.clear();
+        this.playedThunder.clear();
+    }
+
+    private async prepareThunder(listener: Vec3) {
+        const bolts = [...this.stage.lightningBolts];
+        this.stage.thunderRecordings.clear();
+
+        try {
+            await this.landReady;
+            while (!bolts.every(bolt => bolt.generationFinished)) {
+                await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            }
+
+            for (const [index, bolt] of bolts.entries()) {
+
+                try {
+                    const thunder = bolt.thunderSound;
+                    const solver = new ThunderSoundSolver2D(listener, thunder, this.land, 0.3, 20_000);
+                    try {
+                        await solver.simulate(false);
+                        const buffer = solver.get_recording();
+                        this.stage.thunderRecordings.set(bolt, buffer);
+                    } finally {
+                        solver.fdtd.destroy();
+                    }
+                } catch (error) {
+                    console.error(`Could not simulate thunder for bolt ${index + 1}`, error);
+                }
+            }
+        } catch (error) {
+            console.error('Could not prepare thunder', error);
+        }
+    }
+
     override stop() {
+        this.stopThunder();
         super.stop();
         this.boltGizmos?.destroy();
         this.bloom.destroy();
+        this.lightningPositionTexture.destroy();
+        this.landPositionTexture.destroy();
+        this.landColorTexture.destroy();
+        this.landDepthTexture.destroy();
     }
 }

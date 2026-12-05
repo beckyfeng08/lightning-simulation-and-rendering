@@ -12,6 +12,9 @@ export class Land_Precomputation {
             };
 
     static readonly textureRowSize = 2000;
+
+    static readonly sceneUnitsPerTexel = 1.0;
+    static readonly heightScale = 1.0;
     
     public reflection: number = 0.5; // used for sound sim, R = 0.5 is soft ground
 
@@ -105,7 +108,25 @@ export class Land_Precomputation {
         device.queue.writeBuffer(this.landTextureStorageBuffer, 4, new Uint32Array([Land_Precomputation.textureRowSize]));
     }
 
-    async calculateLandBuffer(time: number) {
+    private pendingLand?: { time: number; ready: Promise<void> };
+
+    calculateLandBuffer(time: number): Promise<void> {
+        const pending = this.pendingLand;
+        if (pending) {
+            if (pending.time === time) return pending.ready;
+
+            const calculate = () => this.calculateLandBuffer(time);
+            return pending.ready.then(calculate, calculate);
+        }
+
+        const ready = this.generateLandBuffer(time).finally(() => {
+            this.pendingLand = undefined;
+        });
+        this.pendingLand = { time, ready };
+        return ready;
+    }
+
+    private async generateLandBuffer(time: number) {
         console.log("Running calculateLandBuffer");
         const querySetLandCompute = makeQuerySet(device);
         const resolveBufferLandCompute = makeResolveBuffer(device);
@@ -139,8 +160,10 @@ export class Land_Precomputation {
         })
         // Save land buffer data to CPU
         await this.landTextureStagingBuffer.mapAsync(GPUMapMode.READ);
-        const tempLandTextArray = new Float32Array(this.landTextureStagingBuffer.getMappedRange());
-        this.landTextureArray = new Float32Array(tempLandTextArray);
-        this.landTextureStagingBuffer.unmap();
+        try {
+            this.landTextureArray = new Float32Array(new Float32Array(this.landTextureStagingBuffer.getMappedRange()));
+        } finally {
+            this.landTextureStagingBuffer.unmap();
+        }
     }
 }
