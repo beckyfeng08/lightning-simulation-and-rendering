@@ -56,6 +56,7 @@ export class cloudRenderer extends renderer.Renderer {
         stage: Stage,
         mode: 'editing' | 'animation',
         private settings: { cloudDensity: number; cloudSeed: number; bloomStrength: number },
+        onProgress?: (completed: number, status: string) => void,
     ) {
         super(stage, settings.cloudDensity, settings.cloudSeed);
         // needed to add this here so we can access the global time clock in stage
@@ -87,7 +88,7 @@ export class cloudRenderer extends renderer.Renderer {
                 });
         } else {
             const listener = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
-            this.ready = this.prepareThunder(listener);
+            this.ready = this.prepareThunder(listener, onProgress);
         }
 
         // LIGHTNING TEXTURE SETUP
@@ -593,16 +594,25 @@ export class cloudRenderer extends renderer.Renderer {
         this.playedThunder.clear();
     }
 
-    private async prepareThunder(listener: Vec3) {
+    private async prepareThunder(listener: Vec3, onProgress?: (completed: number, status: string) => void) {
         const bolts = [...this.stage.lightningBolts];
         this.stage.thunderRecordings.clear();
 
         try {
             await this.landReady;
-            while (!bolts.every(bolt => bolt.generationFinished)) {
+            let generated = 0;
+            onProgress?.(1, `Generating lightning (0 of ${bolts.length})`);
+            while (generated < bolts.length) {
+                const finished = bolts.filter(bolt => bolt.generationFinished).length;
+                if (finished !== generated) {
+                    generated = finished;
+                    onProgress?.(1 + generated, `Generating lightning (${generated} of ${bolts.length})`);
+                }
+                if (generated === bolts.length) break;
                 await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
             }
 
+            onProgress?.(1 + generated, `Simulating thunder (0 of ${bolts.length})`);
             for (const [index, bolt] of bolts.entries()) {
 
                 try {
@@ -618,6 +628,7 @@ export class cloudRenderer extends renderer.Renderer {
                 } catch (error) {
                     console.error(`Could not simulate thunder for bolt ${index + 1}`, error);
                 }
+                onProgress?.(1 + generated + index + 1, `Simulating thunder sound (${index + 1} of ${bolts.length})`);
             }
         } catch (error) {
             console.error('Could not prepare thunder', error);

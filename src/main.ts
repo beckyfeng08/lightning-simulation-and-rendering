@@ -26,7 +26,7 @@ const lightGrid_precomputation = new LightGrid_Precomputation(camera, cloud_prec
 //where we will store the buffers for position, animation, and indexing
 const lightningSceneBuffers = new LightningSceneBuffers(device);
 const stage = new Stage(camera, cloud_precomputation, lightGrid_precomputation, lightning, land, lightningSceneBuffers);
-/*const secondBolt = addLightningBolt(stage, lightning);
+const secondBolt = addLightningBolt(stage, lightning);
 secondBolt.startPoint.z = -4;
 secondBolt.endPoint.z = -6;
 secondBolt.startPoint.y = 0;
@@ -38,7 +38,7 @@ thirdBolt.startPoint.z = 4;
 thirdBolt.endPoint.z = 7;
 thirdBolt.endPoint.y = -17;
 thirdBolt.reveal.appearAt = 2;
-thirdBolt.regenerate(thirdBolt.params);*/
+thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
 const cloudSettings = { cloudDensity: 0.7, cloudSeed: 0, bloomStrength: 2 };
@@ -85,6 +85,8 @@ rendererModeInput.on('change', (ev) => setRenderer(ev.value));
 
 const editor = document.querySelector<HTMLElement>('#editor')!;
 const loading = document.querySelector<HTMLElement>('#loading')!;
+const loadingStatus = document.querySelector<HTMLElement>('#loading-status')!;
+const loadingProgress = document.querySelector<HTMLProgressElement>('#loading-progress')!;
 const playback = document.querySelector<HTMLElement>('#playback')!;
 const animate = document.querySelector<HTMLButtonElement>('#animate')!;
 const replay = document.querySelector<HTMLButtonElement>('#replay')!;
@@ -103,6 +105,9 @@ function showEditor() {
 animate.addEventListener('click', async () => {
     void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
     errorMessage.textContent = '';
+    loadingStatus.textContent = 'Preparing terrain…';
+    loadingProgress.max = 1 + 2 * stage.lightningBolts.length;
+    loadingProgress.value = 0;
     editor.hidden = true;
     selectorPane.hidden = true;
     loading.hidden = false;
@@ -116,9 +121,13 @@ animate.addEventListener('click', async () => {
         for (const bolt of stage.lightningBolts) {
             bolt.regenerate(bolt.params);
         }
-        const animation = new cloudRenderer(stage, 'animation', cloudSettings);
+        const animation = new cloudRenderer(stage, 'animation', cloudSettings, (completed, status) => {
+            loadingProgress.value = completed;
+            loadingStatus.textContent = status;
+        });
         renderer = animation;
         await animation.ready;
+        loadingProgress.value = loadingProgress.max;
         animation.replay();
         playback.hidden = false;
         loading.hidden = true;
