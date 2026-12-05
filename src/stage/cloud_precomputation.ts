@@ -3,13 +3,17 @@ import { device, canvas } from "../renderer";
 
 import * as shaders from '../shaders/shaders';
 import { Camera } from "./camera";
+import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime} from '../utils/util'
 
 export class Cloud_Precomputation {
     private camera: Camera;
-s
     static readonly textureRowSize = 280; // x and z row length
     static readonly textureRowSizeY = 100; // y row length
     static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSizeY*Cloud_Precomputation.textureRowSize;
+
+    params = {
+                cloudComputeTime: 0.0,
+            };
 
     cloudTextureArray = new Float32Array(Cloud_Precomputation.totalTextureElements);
     cloudTextureStorageBuffer: GPUBuffer;
@@ -108,13 +112,22 @@ s
         device.queue.writeBuffer(this.cloudTextureStorageBuffer, 8, new Uint32Array([Cloud_Precomputation.textureRowSizeY]));        // row size y
     }
 
-    onFrame(time: number, cloudDensity: number) {
+    computeClouds(time: number, cloudDensity: number) {
+        const querySetCloudCompute = makeQuerySet(device);
+        const resolveBufferCloudCompute = makeResolveBuffer(device);
+        const resultBufferCloudCompute = makeResultBuffer(device);
+
         device.queue.writeBuffer(this.timeUniformBuffer, 0, new Float32Array([time]));
         device.queue.writeBuffer(this.cloudDensityUniformBuffer, 0, new Float32Array([cloudDensity]));
 
         const encoder = device.createCommandEncoder();
 
-        const computePass = encoder.beginComputePass();
+        const computePass = encoder.beginComputePass(
+            {timestampWrites: {
+                querySet: querySetCloudCompute,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
+            }});
         computePass.setPipeline(this.createCloudTextureComputePipeline);
 
         computePass.setBindGroup(0, this.createCloudTextureComputeBindGroup);
@@ -123,7 +136,10 @@ s
         computePass.dispatchWorkgroups(workgroupCount);
 
         computePass.end();
-
+        resolveTiming(encoder, querySetCloudCompute, resolveBufferCloudCompute, resultBufferCloudCompute);
         device.queue.submit([encoder.finish()]);
+        getTimeResult(resultBufferCloudCompute).then(gpuTime => {
+            this.params.cloudComputeTime = convertNanoSecondsToMilliseconds(gpuTime.valueOf());
+        })
     }
 }
