@@ -47,69 +47,47 @@ export class cloudRenderer extends renderer.Renderer {
 
     editing: boolean;
     waitingForBolts: boolean;
+    readonly ready: Promise<void>;
     boltGizmos?: BoltGizmos;
     private readonly playedThunder = new Set<LightningGeneration>();
     private readonly activeThunder = new Set<AudioBufferSourceNode>();
 
     constructor(
         stage: Stage,
-        onNavigate: () => void,
-        options: { mode: 'editing' | 'animation' },
-        private settings: { cloudDensity: number; bloomStrength: number },
+        mode: 'editing' | 'animation',
+        private settings: { cloudDensity: number; cloudSeed: number; bloomStrength: number },
     ) {
-        super(stage, settings.cloudDensity);
+        super(stage, settings.cloudDensity, settings.cloudSeed);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
-        const editing = options.mode === 'editing';
+        const editing = mode === 'editing';
         this.editing = editing;
         this.waitingForBolts = !editing;
         this.usesLightGrid = !editing;
 
-        // button for switching modes will change later
-        this.pane = createPane(editing ? 'Editing' : 'Animation');
-        this.pane.addButton({ title: editing ? 'Animate' : 'Back to editing' }).on('click', () => {
-            if (editing) {
-                for (const bolt of stage.lightningBolts) {
-                    try {
-                        bolt.regenerate(bolt.params);
-                    } catch (error) {
-                        bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
-                        return;
-                    }
-                }
-            }
-            onNavigate();
-        });
-        this.pane.addInput(settings, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
-        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, settings.cloudDensity));
-
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
-        // ui for lightning
-        const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-        this.lightningDrawing.addControls(lightningControls, true, false);
-        // sound starts up and is added to our UI when render is set to animate
-        if (!editing) {
-            void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
-            lightningControls.addButton({ title: 'Replay' }).on('click', () => {
-                this.stopThunder();
-                stage.lightningPlaybackTime = 0;
-                void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
-            });
-            const listener = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
-            lightningControls.disabled = true;
-            void this.prepareThunder(listener).finally(() => {
-                this.waitingForBolts = false;
-                lightningControls.disabled = false;
-            });
-        }
+
         if (editing) {
+            this.ready = Promise.resolve();
+            this.pane = createPane('Scene editor');
+            const cloudControls = this.pane.addFolder({ title: 'Clouds' });
+            cloudControls.addInput(settings, 'cloudDensity', { label: 'Cloud density', min: 0, max: 1 });
+            cloudControls.addButton({ title: 'Regenerate clouds' }).on('click', () => {
+                settings.cloudSeed = this.prevTime;
+                this.cloud_precomputation.onFrame(settings.cloudSeed, settings.cloudDensity);
+            });
+            const lightningControls = this.pane.addFolder({ title: 'Lightning' });
+            lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+            this.lightningDrawing.addControls(lightningControls, true, false);
             //adding bolt gizmos for just editing
             this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
                 this.camera, () => this.pane?.refresh(), bolt => {
                     if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
                 });
+        } else {
+            const listener = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
+            this.ready = this.prepareThunder(listener);
         }
 
         // LIGHTNING TEXTURE SETUP
@@ -421,6 +399,12 @@ export class cloudRenderer extends renderer.Renderer {
     override draw() {
 
         const encoderLightning = renderer.device.createCommandEncoder();
+        if (this.waitingForBolts) {
+            for (const bolt of this.stage.lightningBolts) bolt.compute(encoderLightning);
+            renderer.device.queue.submit([encoderLightning.finish()]);
+            for (const bolt of this.stage.lightningBolts) bolt.afterSubmit();
+            return;
+        }
 
         // Lightning Pass
         const renderPassDescriptorLightning: GPURenderPassDescriptor = {
@@ -434,9 +418,7 @@ export class cloudRenderer extends renderer.Renderer {
             ],
         };
 
-        //adding in timing
-        // hold the timeline while generating bolts and preparing thunder
-        const playbackTime = this.waitingForBolts ? -1 : this.stage.lightningPlaybackTime;
+        const playbackTime = this.stage.lightningPlaybackTime;
         let buffers = this.lightningList;
         if (this.editing) {
             const duration = this.stage.lightningTiming.revealDuration;
@@ -572,10 +554,18 @@ export class cloudRenderer extends renderer.Renderer {
         this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
-        if (!this.editing && !this.waitingForBolts) {
+        if (!this.editing) {
             this.playThunder(playbackTime);
             this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
         }
+    }
+
+    replay() {
+        this.stopThunder();
+        this.stage.lightningPlaybackTime = 0;
+        this.prevTime = 0;
+        this.waitingForBolts = false;
+        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
     }
 
     private playThunder(playbackTime: number) {
@@ -609,7 +599,7 @@ export class cloudRenderer extends renderer.Renderer {
 
         try {
             await this.landReady;
-            while (!bolts.every(bolt => bolt.revealReady || bolt.debugInfo.status === 'Generation readback failed')) {
+            while (!bolts.every(bolt => bolt.generationFinished)) {
                 await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
             }
 
@@ -639,5 +629,9 @@ export class cloudRenderer extends renderer.Renderer {
         super.stop();
         this.boltGizmos?.destroy();
         this.bloom.destroy();
+        this.lightningPositionTexture.destroy();
+        this.landPositionTexture.destroy();
+        this.landColorTexture.destroy();
+        this.landDepthTexture.destroy();
     }
 }

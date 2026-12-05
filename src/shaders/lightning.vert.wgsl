@@ -17,14 +17,10 @@ struct LightningNode {
 };
 
 struct LightningState {
-    nodeCount: u32,
-    status: u32,
-    endpointDistance: f32,
+    complete: u32,
     maximumDepth: u32,
     secondaryCount: u32,
     tertiaryCount: u32,
-    failedBranches: u32,
-    padding: u32,
 };
 
 struct VertexOutput {
@@ -60,7 +56,7 @@ fn main(
     output.color = vec4f(vec3f(reveal.y), 1.0);
     output.lightningPos = vec3f(0.0);
 
-    if (state.status == 0u || child.valid == 0u ||
+    if (state.complete == 0u || child.valid == 0u ||
         child.parentIndex == childIndex ||
         child.parentIndex >= arrayLength(&nodes) ||
         f32(child.depth) > reveal.x) {
