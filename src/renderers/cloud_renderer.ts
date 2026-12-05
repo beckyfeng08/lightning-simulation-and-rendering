@@ -335,9 +335,14 @@ export class cloudRenderer extends renderer.Renderer {
                     visibility: GPUShaderStage.VERTEX,
                     buffer: { type: "uniform" }
                 },
-                { // cloud texture set
+                { // land texture set
                     binding: 1,
-                    visibility: GPUShaderStage.VERTEX,
+                    visibility: GPUShaderStage.VERTEX || GPUShaderStage.FRAGMENT,
+                    buffer: { type: "read-only-storage" }
+                },
+                { // cloud texture set
+                    binding: 2,
+                    visibility: GPUShaderStage.FRAGMENT,
                     buffer: { type: "read-only-storage" }
                 }
             ]
@@ -354,6 +359,10 @@ export class cloudRenderer extends renderer.Renderer {
                 {
                     binding: 1,
                     resource: { buffer: this.land.landTextureStorageBuffer }
+                },
+                {
+                    binding: 2,
+                    resource: { buffer: this.cloud_precomputation.cloudTextureStorageBuffer }
                 }
             ]
         });

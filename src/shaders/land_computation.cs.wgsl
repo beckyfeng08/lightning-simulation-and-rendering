@@ -235,11 +235,11 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     let z = floor(f32(cloudTexElementIdx/(cloudTextureSet.rowSize*cloudTextureSet.rowSize)));
     let position = vec3(f32(x),f32(y),f32(z));
 
-    var perlin2D = PerlinNoise2D(position.xy/20.0 - 100.0);
-    var fbm_freq = 0.12;
+    var perlin2D = PerlinNoise2D(position.xy/18.0 + 100.0);
+    var fbm_freq = 0.19;
     var fbmVal = fbm3D(position.x*fbm_freq+200.0, position.y*fbm_freq, position.z*fbm_freq);
     
-    cloudTextureSet.cloudTexture[cloudTexElementIdx] = perlin2D*10.5 +fbmVal*15.0 - 19.0;
+    cloudTextureSet.cloudTexture[cloudTexElementIdx] = (perlin2D*7.5 +fbmVal*8.0 - 25.0)*0.5;
 
     
 }
