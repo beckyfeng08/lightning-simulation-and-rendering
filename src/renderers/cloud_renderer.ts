@@ -3,6 +3,8 @@ import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
 import type { SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
+import { BoltGizmos } from './bolt_gizmos';
+import { LightningBloom } from './lightning_bloom';
 import {createPane} from '../renderer';
 
 
@@ -24,29 +26,72 @@ export class cloudRenderer extends renderer.Renderer {
     landPositionTextureView: GPUTextureView;
     landPositionTextureSampler: GPUSampler;
 
+    landColorTexture: GPUTexture;
+    landColorTextureView: GPUTextureView;
+    landColorTextureSampler: GPUSampler;
+
     landDepthTexture: GPUTexture;
     landDepthTextureView: GPUTextureView;
 
     lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
-    params = { clearBlue: 0.3 };
+    params = { cloudDensity: 0.7 };
 
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
 
-    constructor(stage: Stage) {
+    bloom: LightningBloom;
+    bloomSettings = { strength: 2 };
+
+    editing: boolean;
+    waitingForBolts: boolean;
+    boltGizmos?: BoltGizmos;
+
+    constructor(
+        stage: Stage,
+        onNavigate: () => void,
+        options: { mode: 'editing' } | { mode: 'animation'; waitForBolts: boolean },
+    ) {
         super(stage);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
+        const editing = options.mode === 'editing';
+        this.editing = editing;
+        this.waitingForBolts = options.mode === 'animation' && options.waitForBolts;
+        this.usesLightGrid = !editing;
 
-        this.pane = createPane('Cloud Renderer');
-        this.pane.addInput(this.params, 'clearBlue', {min: 0, max: 1});
+        // button for switching modes will change later
+        this.pane = createPane(editing ? 'Editing' : 'Animation');
+        this.pane.addButton({ title: editing ? 'Animate' : 'Back to editing' }).on('click', () => {
+            if (editing) {
+                for (const bolt of stage.lightningBolts) {
+                    try {
+                        bolt.regenerate(bolt.params);
+                    } catch (error) {
+                        bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
+                        return;
+                    }
+                }
+            }
+            onNavigate();
+        });
+        this.pane.addInput(this.params, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
+        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, this.params.cloudDensity));
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
+        this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
         // ui for lightning
         const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        this.lightningDrawing.addControls(lightningControls, true);
+        lightningControls.addInput(this.bloomSettings, 'strength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+        this.lightningDrawing.addControls(lightningControls, true, !editing);
+        if (editing) {
+            //adding bolt gizmos for just editing
+            this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
+                this.camera, () => this.pane?.refresh(), bolt => {
+                    if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
+                });
+        }
 
         // LIGHTNING TEXTURE SETUP
         this.lightningPositionTexture = renderer.device.createTexture({
@@ -71,6 +116,20 @@ export class cloudRenderer extends renderer.Renderer {
         });
         this.landPositionTextureView = this.landPositionTexture.createView();
         this.landPositionTextureSampler = renderer.device.createSampler({
+            addressModeU: "clamp-to-edge",
+            addressModeV: "clamp-to-edge",
+            magFilter: "linear",
+            minFilter:"linear",
+            mipmapFilter: "linear"
+        });
+
+        this.landColorTexture = renderer.device.createTexture({
+            size: [renderer.canvas.width, renderer.canvas.height],
+            format: "rgba16float",
+            usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        this.landColorTextureView = this.landColorTexture.createView();
+        this.landColorTextureSampler = renderer.device.createSampler({
             addressModeU: "clamp-to-edge",
             addressModeV: "clamp-to-edge",
             magFilter: "linear",
@@ -107,6 +166,16 @@ export class cloudRenderer extends renderer.Renderer {
                     binding: 3,
                     visibility: GPUShaderStage.FRAGMENT,
                     sampler: {}
+                },
+                { // land color 
+                    binding: 4,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    texture: {}
+                },
+                { // land color sampler
+                    binding: 5,
+                    visibility: GPUShaderStage.FRAGMENT,
+                    sampler: {}
                 }
             ]
         });
@@ -130,6 +199,14 @@ export class cloudRenderer extends renderer.Renderer {
                 {
                     binding: 3,
                     resource: this.landPositionTextureSampler
+                },
+                {
+                    binding: 4,
+                    resource: this.landColorTextureView
+                },
+                {
+                    binding: 5,
+                    resource: this.landColorTextureSampler
                 }
             ]
         });
@@ -233,10 +310,14 @@ export class cloudRenderer extends renderer.Renderer {
                     code: shaders.volumetricFragWGSL,
                 }),
                 entryPoint: 'main',
+                constants: { editingPreview: Number(editing) },
                 targets: [
                     {
                         format: renderer.canvasFormat,
-                    }
+                    },
+                    { 
+                        format: "rgba16float"  // visible bolt color to the bloom texture
+                    },
                 ]
             },
             primitive: {
@@ -305,6 +386,9 @@ export class cloudRenderer extends renderer.Renderer {
                 targets: [
                     {
                         format: "rgba16float",
+                    },
+                    {
+                        format: "rgba16float",
                     }
                 ]
             },
@@ -332,8 +416,22 @@ export class cloudRenderer extends renderer.Renderer {
         };
 
         //adding in timing
-        const playbackTime = this.stage.lightningPlaybackTime;
-        const buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+        if (this.waitingForBolts && this.stage.lightningBolts.every(bolt =>
+            bolt.revealReady || bolt.debugInfo.status === 'Generation readback failed')) {
+            this.waitingForBolts = false;
+        }
+        // Generate and read back pending bolts before the playback timeline begins.
+        const playbackTime = this.waitingForBolts ? -1 : this.stage.lightningPlaybackTime;
+        let buffers = this.lightningList;
+        if (this.editing) {
+            const duration = this.stage.lightningTiming.revealDuration;
+            for (const bolt of this.stage.lightningBolts) {
+                bolt.compute(encoderLightning);
+                bolt.updateReveal(this.dt, duration, duration);
+            }
+        } else {
+            buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+        }
         // if we add more bolts, the buffer sizes change so we need to reallocate.
         if (this.lightningList !== buffers) {
             this.lightningList = buffers;
@@ -374,7 +472,7 @@ export class cloudRenderer extends renderer.Renderer {
         }
         const renderPassLightning  = encoderLightning.beginRenderPass(renderPassDescriptorLightning);
         //I need to pass in the timing here
-        this.lightningDrawing.render(renderPassLightning, playbackTime);
+        this.lightningDrawing.render(renderPassLightning, this.editing ? undefined : playbackTime);
 
         renderPassLightning.end();
 
@@ -383,6 +481,8 @@ export class cloudRenderer extends renderer.Renderer {
         for (const bolt of this.stage.lightningBolts)
             bolt.afterSubmit();
 
+        if (this.usesLightGrid) this.lightGrid_precomputation.onFrame(0.0, this.lightningList);
+
         // Land Pass
         const landEncoder = renderer.device.createCommandEncoder();
         const landCanvasTextureView = renderer.context.getCurrentTexture().createView();
@@ -390,10 +490,16 @@ export class cloudRenderer extends renderer.Renderer {
         const landRenderPassDescriptor: GPURenderPassDescriptor = {
             colorAttachments: [
                 {
-                view: this.landPositionTextureView,
-                clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
-                loadOp: 'clear',
-                storeOp: 'store',
+                    view: this.landPositionTextureView,
+                    clearValue: { r: 0.0, g: 0.0, b: 1.0, a: 0.0 },
+                    loadOp: 'clear',
+                    storeOp: 'store',
+                },
+                {
+                    view: this.landColorTexture,
+                    clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 0.0 },
+                    loadOp: 'clear',
+                    storeOp: 'store',
                 },
             ],
             depthStencilAttachment: {
@@ -417,6 +523,8 @@ export class cloudRenderer extends renderer.Renderer {
         // Combine pass (including clouds)
         const encoder = renderer.device.createCommandEncoder();
         const canvasTextureView = renderer.context.getCurrentTexture().createView();
+        // another canvas sized texture containing only visible light from the bolts. we will blur and then add it to our original canvas 
+        const bloomTarget = this.bloom.getBoltTarget(renderer.canvas.width, renderer.canvas.height);
 
 
         const renderPassDescriptor: GPURenderPassDescriptor = {
@@ -426,6 +534,11 @@ export class cloudRenderer extends renderer.Renderer {
                 clearValue: { r: 0.0, g: 0.0, b: 0.3, a: 1.0 },
                 loadOp: 'clear',
                 storeOp: 'store',
+                },
+                { 
+                    view: bloomTarget, 
+                    loadOp: 'clear', 
+                    storeOp: 'store' 
                 },
             ],
         };
@@ -439,8 +552,19 @@ export class cloudRenderer extends renderer.Renderer {
         renderPass.draw(3, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
 
         renderPass.end();
+        // we bloom after the cloud pass and add it back to our original img
+        this.bloom.render(encoder, canvasTextureView, this.bloomSettings.strength);
+        this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
 
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
-        this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
+        if (!this.editing && !this.waitingForBolts) {
+            this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
+        }
+    }
+
+    override stop() {
+        super.stop();
+        this.boltGizmos?.destroy();
+        this.bloom.destroy();
     }
 }
