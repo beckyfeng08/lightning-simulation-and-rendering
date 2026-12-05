@@ -42,6 +42,7 @@ thirdBolt.reveal.appearAt = 2;
 thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
+const cloudSettings = { cloudDensity: 0.7, bloomStrength: 2 };
 
 const renderModes = {
     all: 'all',
@@ -61,13 +62,13 @@ function setRenderer(mode: string, startPlayback = false) {
             renderer = new cloudRenderer(stage, () => {
                 stage.lightningPlaybackTime = 0;
                 setRenderer(renderModes.Animation, true);
-            }, { mode: 'editing' });
+            }, { mode: 'editing' }, cloudSettings);
             break;
         case renderModes.Animation:
             renderer = new cloudRenderer(stage, () => {
                 stage.lightningPlaybackTime = 0;
                 setRenderer(renderModes.Editing);
-            }, { mode: 'animation', waitForBolts: startPlayback });
+            }, { mode: 'animation', waitForBolts: startPlayback }, cloudSettings);
             break;
         case renderModes['Lightning Only']:
             stage.lightningPlaybackTime = 0;
