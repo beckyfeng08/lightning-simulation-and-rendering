@@ -170,7 +170,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     for(var j = 0; j < 17; j++) {
       let shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
       if (shadowRayCloudSample > 0.0) {
-        txss += dx *lg;
+        txss += dx *lg*shadowRayCloudSample;
       }
       currMarchPos_ShadowRay += shadowRayDir*inside_cloud_stepFactor;
     }
@@ -232,7 +232,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
         for(var j = 0; j < 10; j++) {
           var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
           if (shadowRayCloudSample > 0.0) {
-            txss += dx *lg;
+            txss += dx *lg*shadowRayCloudSample;
           }
           currMarchPos_ShadowRay += shadowRayDir*inside_cloud_stepFactor;
         }
