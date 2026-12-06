@@ -84,8 +84,8 @@ export class cloudRenderer extends renderer.Renderer {
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
 
         this.ready = editing ? Promise.resolve() : this.prepareAnimation(onProgress);
+        this.pane = createPane('Scene editor');
         if (!this.withSound) {
-            this.pane = createPane('Scene editor');
             const cloudControls = this.pane.addFolder({ title: 'Clouds' });
             cloudControls.addInput(settings, 'cloudDensity', { label: 'Cloud density', min: 0, max: 1 });
             cloudControls.addButton({ title: 'Regenerate clouds' }).on('click', () => {
@@ -105,27 +105,39 @@ export class cloudRenderer extends renderer.Renderer {
                         }
                     }, stage.lightningBolts, selectBolt);
             }
+        }
+        const profileData = this.pane.addFolder({title: 'Profiling Information [unit: ms]', expanded: !editing});
+        profileData.addMonitor(this.cloud_precomputation.params, 'cloudComputeTime', {readonly: true, label: 'Cloud Compute'});
 
-            const profileData = this.pane.addFolder({title: 'Profiling Information'});
-            profileData.addMonitor(this.cloud_precomputation.params, 'cloudComputeTime', {readonly: true, label: 'Cloud Compute (ms)'});
+        profileData.addMonitor(this.land.params, 'landComputeTime', {readonly: true, label: 'Land Compute'});
 
-            profileData.addMonitor(this.land.params, 'landComputeTime', {readonly: true, label: 'Land Compute (ms)'});
+        // commenting this out to make space on the profile tab (also this is pretty much constant)
+        // profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, label: 'Lightning Rendering'});
+        // profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, view: 'graph', min: 0, max: +0.5, label: ''});
+        profileData.addMonitor(this.params, 'lightningRenderAvg', {readonly: true, label: 'Lightning Rendering Avg'});
 
-            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeTime', {readonly: true, label: 'Light Grid Compute (ms)'});
+        profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, label: 'Land Rendering'});
+        profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, view: 'graph', min: 0, max: +2, label: ''});
+        profileData.addMonitor(this.params, 'landRenderAvg', {readonly: true, label: 'Land Rendering Avg'});
+
+        profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, label: 'Cloud Rendering'});
+        profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, view: 'graph', min: 0, max: +100, label: ''});
+        profileData.addMonitor(this.params, 'cloudRenderAvg', {readonly: true, label: 'Cloud Rendering Avg'});
+
+        profileData.addMonitor(this.params, 'lightningBloomRenderTime', {readonly: true, label: 'Lightning Bloom'});
+        profileData.addMonitor(this.params, 'lightningBloomRenderTime', {readonly: true, view: 'graph', min: 0, max: +1, label: ''});
+        profileData.addMonitor(this.params, 'lightningBloomRenderAvg', {readonly: true, label: 'Lightning Bloom Avg'});
+
+
+        if (!editing) {
+            profileData.addMonitor(this.params, 'lightningEncodeCloudAvg', {readonly: true, label: 'Lightning Encode Cloud'});
+
+            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeTime', {readonly: true, label: 'Light Grid Compute'});
             profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeTime', {readonly: true, view: 'graph', min: 0, max: +50, label: ''});
-            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeAvg', {readonly: true, label: 'Average (ms)'});
+            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeAvg', {readonly: true, label: 'Light Grid Compute Avg'});
 
-            profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, label: 'Lightning Rendering (ms)'});
-            profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, view: 'graph', min: 0, max: +1, label: ''});
-            profileData.addMonitor(this.params, 'lightningRenderAvg', {readonly: true, label: 'Average (ms)'});
-
-            profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, label: 'Land Rendering (ms)'});
-            profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, view: 'graph', min: 0, max: +2, label: ''});
-            profileData.addMonitor(this.params, 'landRenderAvg', {readonly: true, label: 'Average (ms)'});
-
-            profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, label: 'Cloud Rendering (ms)'});
-            profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, view: 'graph', min: 0, max: +100, label: ''});
-            profileData.addMonitor(this.params, 'cloudRenderAvg', {readonly: true, label: 'Average (ms)'});
+            profileData.addMonitor(this.params, 'fdtd2ComputeAvg', {readonly: true, label: 'FDTD 2D Compute Pass Avg'});
+            profileData.addMonitor(this.params, 'fdtd2ComputeTotalTime', {readonly: true, label: 'FDTD 2D Compute Total'});
         }
 
         // LIGHTNING TEXTURE SETUP
