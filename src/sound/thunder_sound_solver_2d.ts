@@ -18,6 +18,10 @@ export class ThunderSoundSolver2D
     private mLand: Land_Precomputation;
     private mThunder: ThunderSound;
     private mData?: Float32Array; //  is filled with 0s initially. When this.simulate() is called, it is populated with raw unprocessed sound data. size numiters
+    private mGain: number = 2; 
+    // necessary copied over params from fdtd in case object gets destroyed
+    private mDt: number; 
+
 
     private boltWidthWorld: number = 3.0; // width of pressure in meters acoustic wave is within a few meters or less from lightning channel
 
@@ -48,16 +52,21 @@ export class ThunderSoundSolver2D
         this.landRowLength = Math.floor(Math.sqrt(land.landTextureArray.length));
         this.mData = new Float32Array(numiters);
 
-
         const padding: number = 8;
         
         // determine dimx and dim y
-        const dims = this.define_2D_slice(camW, this.mThunder.boundsMin, this.mThunder.boundsMax, cellSize, padding);
+        const dims = this.define_2D_slice(camW, thundersound.boundsMin, thundersound.boundsMax, cellSize, padding);
+
+        // A CHECK TO MAKE SURE THAT WE CAN SIMULATE SOMETHING THAT FITS WITHIN OUR HARDWARE SPECS (2048 mebibytes / 16 bytes = 134_217_728 vec4s in a single binding aka can handle 134_217_728 cells at a time. Keep it to 100 million to be safe)
+        if (dims[0] * dims[1] >= 100_000_000) {
+            throw new Error("A camera this far away from the sound source/lightning is unable to simulate the sound. Try moving closer to the lightning bolt.");
+        }
 
        const w = Math.max(1, Math.round(this.boltWidthWorld / cellSize));
         const sourceDims: Vec3 = vec3.create(w, w, 0.0);
         
         this.fdtd = new FDTD_2D(dims[0], dims[1], sourceDims, cellSize, 0.00204, numiters, padding);
+        this.mDt = this.fdtd.dtime;
 
         console.log("dims", dims[0], dims[1]);
 
@@ -82,15 +91,7 @@ export class ThunderSoundSolver2D
 
         this.fdtd.set_mic_at(m[0] + FLT_ERR, m[1] + FLT_ERR);
 
-        console.log(this.mThunder.times); // check to see that elements are sorted but no biggie if not, we may want to make an atomic counter in the gpu side at some point bc it currently checks the whole sound buffer
-
-
         this.fdtd.inject_sound_at(thunderpos_projected, this.mThunder.pointPressures, this.mThunder.times);
-
-        // TODO: determine dynamic number of iterations based on how far thunder is and speed of sound
-        // const dist = vec3.dist(camW, thunder);
-        // const secondsToListen = Math.ceil(FDTD.c * dist);
-        // numiters = Math.max(numiters, Math.ceil(secondsToListen / this.fdtd.dtime * 1.5)); // give it a bit to dissipate
 
     }
 
@@ -244,37 +245,53 @@ export class ThunderSoundSolver2D
         return vec3.transformMat3(vec3.subtract(worldPos, this.gridoriginworld), this.world2gridmat);
     }
 
-async simulate(debug:boolean = true): Promise<void> {
+    async simulate(debug:boolean = true): Promise<void> {
         // call fdtd to simulate
-    this.mData = await this.fdtd.start_simulation(debug);
-    this.simulated = true;
-   }
-
-   // WARNING: ONLY CALL THESE AFTER SIMULATE FINISHES
-   // downloads recording
-   public download_recording(use_lowpass: boolean = true): void {
-    if (!this.simulated) {
-        console.log("HAVE NOT CALLED simulate(), WILL NOT DOWNLOAD");
-        return;
+        this.mData = await this.fdtd.start_simulation(debug);
+        this.simulated = true;
     }
-    console.log("downloading");
-    if (use_lowpass)
-        this.mAudioHandler.save_recording(this.mData, "sim", true, 44100, FDTD.c / (10 * this.fdtd.dspace));
-    else
-         this.mAudioHandler.save_recording(this.mData, "sim");
-   }
 
-    public get_recording(): AudioBuffer | undefined {
+    private render(use_lowpass: boolean = true): { samples: Float32Array, fs: number, gain: number } {
+
+        const cutofffreq = 1 / this.mDt / 4;
+
+        const fs = audioContext.sampleRate;
+
+         const lowRate = this.mAudioHandler.process(
+            this.mData!, use_lowpass? cutofffreq: fs, use_lowpass? cutofffreq: fs, false
+        );
+
+        // we wanna upsample bc web can only take signals > 3kHz whereas we want to play signals on the order of few hundred Hz
+        const upsampled = this.mAudioHandler.upsample(lowRate, cutofffreq, fs);
+
+        const { samples, peak } = this.mAudioHandler.normalize(upsampled);
+
+        // normalize audio's volume is preserved through keeping track of gain
+        this.mGain = Math.min(peak, 2);
+        return { samples, fs, gain: this.mGain };
+    }
+
+   public download_recording(use_lowpass: boolean = true): void {
+        if (!this.simulated) {
+            console.log("HAVE NOT CALLED simulate(), WILL NOT DOWNLOAD");
+            return;
+        }
+        console.log("downloading");
+        const { samples, fs, gain } = this.render(use_lowpass);
+        this.mAudioHandler.save_samples(samples, "sim", fs, gain); // gain baked into the wav
+    }
+
+    public get_recording(use_lowpass: boolean = true): AudioBuffer | undefined {
         if (!this.simulated) {
             console.log("have not called simulate(), no recording to get");
             return undefined;
         }
-        const fs = audioContext.sampleRate;   // import from sound.ts
-        const samples = this.mAudioHandler.process(
-            this.mData!, fs, FDTD.c / (10 * this.fdtd.dspace), true
-        ); // normalize so we can hear things
-
+        const { samples, fs } = this.render(use_lowpass);
         return bufferFromSamples([samples], fs);
+    }
+
+    public get_playback_gain(): number {
+        return this.mGain;
     }
 
 }
