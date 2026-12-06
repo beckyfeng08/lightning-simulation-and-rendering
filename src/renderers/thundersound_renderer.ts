@@ -37,7 +37,7 @@ export class sound2Renderer extends renderer.Renderer {
 
         const boltPointsMeters = boltPoints.map(v => v * SIM_TO_METERS); // Float32Array.map keeps the type
        
-        const pres = new Float32Array(n).fill(-6000); // each channel of thunder is ~6000 pa, also expansion of space so neg pressure
+        const pres = new Float32Array(n).fill(6000); // each channel of thunder is ~6000 pa, also expansion of space so neg pressure
         
         // 2. set up thundersound object
 
