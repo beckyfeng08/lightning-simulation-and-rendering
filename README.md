@@ -12,7 +12,23 @@ TODO: put a gif or video the application
 ### Tested on
 TODO: put in your computer specs here
 
-## How to build and run
+## Contents
+1. [Overview](#1-overview)
+2. [How to Build and Run](#2-how-to-build-and-run)
+3. [Implementation details](#2-implementation-details)
+   - 2.1 [Lightning](#21-lightning)
+   - 2.2 [Clouds](#22-clouds)
+   - 2.3 [Sound](#23-sound)
+4. [Performance details](#3-performance-details)
+   - 3.1 [Lightning](#31-lightning)
+   - 3.2 [Clouds](#32-clouds)
+   - 3.3 [Sound](#33-sound)
+5. [References](#4-references)
+
+## 1. Overview
+TODO: put a description of our project here.
+
+## 2. How to build and run
 ```sh
 git clone https://github.com/rosekelly6400/lightning-simulation-and-rendering.git
 ```
@@ -27,29 +43,7 @@ npm run dev
 ```
 Copy and paste the local host link onto Google Chrome or a WebGPU compatible browser. Make sure that Graphics Acceleration is turned on in your browser's settings
 
-## Contents
-1. [Overview](#1-overview)
-2. [Implementation details](#2-implementation-details)
-   - 2.1 [Lightning](#21-lightning)
-   - 2.2 [Clouds](#22-clouds)
-   - 2.3 [Sound](#23-sound)
-3. [Performance details](#3-performance-details)
-   - 3.1 [Lightning](#31-lightning)
-   - 3.2 [Clouds](#32-clouds)
-   - 3.3 [Sound](#33-sound)
-4. [References](#4-references)
-
-## 1. Overview
-
-## 2. Implementation details
-
-### 2.1 Lightning
-
-### 2.2 Clouds
-
-### 2.3 Sound
-
-## 3. Performance details
+## 3. Implementation details
 
 ### 3.1 Lightning
 
@@ -57,7 +51,15 @@ Copy and paste the local host link onto Google Chrome or a WebGPU compatible bro
 
 ### 3.3 Sound
 
-## 4. References
+## 4. Performance details
+
+### 4.1 Lightning
+
+### 4.2 Clouds
+
+### 4.3 Sound
+
+## 5. References
 
 ### WebGPU
 Dependencies used, and why they are used
