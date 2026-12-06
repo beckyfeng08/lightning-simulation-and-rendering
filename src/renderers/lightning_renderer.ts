@@ -1,6 +1,6 @@
 import * as renderer from '../renderer';
 import { Stage } from '../stage/stage';
-import { LightningGeneration, addLightningBolt, lightningBrightness, removeLightningBolt } from '../lightning/lightning_generation';
+import { LightningGeneration, addLightningBolt, lightningBrightness, removeLightningBolt, splitLightningBolt } from '../lightning/lightning_generation';
 import { Pane } from 'tweakpane';
 import { FolderApi } from '@tweakpane/core';
 import lightningVertexShader from '../shaders/lightning.vert.wgsl';
@@ -45,8 +45,9 @@ export class lightningRenderer extends renderer.Renderer {
         const timing = this.stage.lightningTiming;
         for (const bolt of this.stage.lightningBolts) {
             bolt.compute(encoder);
-            const revealTime = this.stage.lightningPlaybackTime - bolt.reveal.appearAt;
-            bolt.updateReveal(this.dt, timing.revealDuration, revealTime, lightningBrightness(revealTime, timing));
+            const { appearAt, duration, fadeAt } = bolt.playbackTiming(timing.revealDuration);
+            const playbackTime = this.stage.lightningPlaybackTime;
+            bolt.updateReveal(this.dt, duration, playbackTime - appearAt, lightningBrightness(playbackTime - fadeAt, timing));
         }
 
         const renderPass = encoder.beginRenderPass(renderPassDescriptor);
@@ -222,12 +223,17 @@ export class LightningDrawing {
         const showControls = () => {
             controls?.dispose();
             this.generation = this.stage.lightningBolts[selection.bolt];
+            splitButton.disabled = this.generation.segments !== undefined;
             controls = pane.addFolder({ title: 'Selected bolt', expanded: true });
             this.addBoltControls(controls, showAppearControl);
         };
         const rebuild = () => {
             selector?.dispose();
-            const options = Object.fromEntries(this.stage.lightningBolts.map((_, i) => [`Bolt ${i + 1}`, i]));
+            const options: Record<string, number> = {};
+            let number = 1;
+            for (const [index, bolt] of this.stage.lightningBolts.entries()) {
+                if (!bolt.segments || bolt.segments[0] === bolt) options[`Bolt ${number++}`] = index;
+            }
             selector = pane.addInput(selection, 'bolt', { label: 'Edit bolt', options });
             selector.on('change', showControls);
             showControls();
@@ -242,10 +248,23 @@ export class LightningDrawing {
             }
         });
         pane.addButton({ title: 'Remove selected bolt (keep at least one)' }).on('click', () => {
-            this.boltBindGroups.delete(this.generation);
+            for (const bolt of this.generation.segments ?? [this.generation]) this.boltBindGroups.delete(bolt);
             removeLightningBolt(this.stage, this.generation);
-            selection.bolt = Math.min(selection.bolt, this.stage.lightningBolts.length - 1);
+            const next = this.stage.lightningBolts[Math.min(selection.bolt, this.stage.lightningBolts.length - 1)];
+            selection.bolt = this.stage.lightningBolts.indexOf(next.segments?.[0] ?? next);
             rebuild();
+        });
+        const splitButton = pane.addButton({ title: 'Split into 4 segments' }).on('click', () => {
+            try {
+                const original = this.generation;
+                // splitLightningBolt tries to split our lighting bolt into multiple parts, if it can't it'll just return
+                if (!splitLightningBolt(this.stage, original)) return;
+                //removes the original bolt
+                this.boltBindGroups.delete(original);
+                rebuild();
+            } catch (error) {
+                console.error('Could not split lightning bolt', error);
+            }
         });
         pane.addButton({ title: 'Regenerate all bolts' }).on('click', () => {
             for (const bolt of this.stage.lightningBolts) {
@@ -258,6 +277,7 @@ export class LightningDrawing {
         });
         rebuild();
         return (bolt: LightningGeneration) => {
+            bolt = bolt.segments?.[0] ?? bolt;
             const index = this.stage.lightningBolts.indexOf(bolt);
             if (index < 0 || selection.bolt === index) return;
             selection.bolt = index;
@@ -272,9 +292,20 @@ export class LightningDrawing {
             placement.expanded = !placement.expanded;
         });
         const placement = pane.addFolder({ title: 'World positions', expanded: false });
-        placement.addInput(this.generation, 'startPoint', { label: 'Start', x: { step: 0.1 }, y: { step: 0.1 }, z: { step: 0.1 } });
-        placement.addInput(this.generation, 'endPoint', { label: 'End', x: { step: 0.1 }, y: { step: 0.1 }, z: { step: 0.1 } });
-        const regenerate = () => this.regenerateBolt();
+        const segments = this.generation.segments ?? [this.generation];
+        const positionStep = { step: 0.1 };
+        for (const [index, segment] of segments.entries()) {
+            placement.addInput(segment, 'startPoint', {
+                label: index === 0 ? 'Start' : `Control point ${index}`,
+                x: positionStep, y: positionStep, z: positionStep,
+            });
+        }
+        placement.addInput(segments[segments.length - 1], 'endPoint', {
+            label: 'End', x: positionStep, y: positionStep, z: positionStep,
+        });
+        const regenerate = () => {
+            for (const segment of segments) this.regenerateBolt(segment);
+        };
         const seedInput = pane.addInput(this.generation.params, 'seed', {
             label: 'Seed', min: 0, max: 4294967295, step: 1,
         });
@@ -352,8 +383,9 @@ export class LightningDrawing {
         renderPass.setBindGroup(0, this.sceneUniformsBindGroup);
         renderPass.setPipeline(this.boltPipeline);
         for (const bolt of this.stage.lightningBolts) {
-            if (playbackTime !== undefined && !this.stage.isLightningVisible(playbackTime - bolt.reveal.appearAt)) {
-                continue;
+            if (playbackTime !== undefined) {
+                const { appearAt, fadeAt } = bolt.playbackTiming(this.stage.lightningTiming.revealDuration);
+                if (!this.stage.isLightningVisible(playbackTime - appearAt, playbackTime - fadeAt)) continue;
             }
             let bindGroup = this.boltBindGroups.get(bolt);
             if (!bindGroup) {

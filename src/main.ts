@@ -54,6 +54,7 @@ const renderModes = {
 function setRenderer(mode: string) {
     renderer?.stop();
     animate.hidden = mode !== renderModes.Editing;
+    animateWithoutSound.hidden = animate.hidden;
 
     switch (mode) {
         case renderModes.Editing:
@@ -89,6 +90,7 @@ const loadingStatus = document.querySelector<HTMLElement>('#loading-status')!;
 const loadingProgress = document.querySelector<HTMLProgressElement>('#loading-progress')!;
 const playback = document.querySelector<HTMLElement>('#playback')!;
 const animate = document.querySelector<HTMLButtonElement>('#animate')!;
+const animateWithoutSound = document.querySelector<HTMLButtonElement>('#animate-without-sound')!;
 const replay = document.querySelector<HTMLButtonElement>('#replay')!;
 const back = document.querySelector<HTMLButtonElement>('#back-to-editor')!;
 const errorMessage = document.querySelector<HTMLElement>('#editor-error')!;
@@ -102,11 +104,22 @@ function showEditor() {
     animate.focus();
 }
 
-animate.addEventListener('click', async () => {
-    void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+async function startAnimation(withSound: boolean) {
+    if (withSound) {
+        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+    }
     errorMessage.textContent = '';
     loadingStatus.textContent = 'Preparing terrain…';
-    loadingProgress.max = 1 + 2 * stage.lightningBolts.length;
+    let strikeCount = 0;
+
+    if (withSound) {
+        for (const bolt of stage.lightningBolts) {
+            if (!bolt.segments || bolt.segments[0] === bolt) {
+                strikeCount++;
+            }
+        }
+    }
+    loadingProgress.max = 1 + stage.lightningBolts.length + strikeCount;
     loadingProgress.value = 0;
     editor.hidden = true;
     selectorPane.hidden = true;
@@ -121,7 +134,8 @@ animate.addEventListener('click', async () => {
         for (const bolt of stage.lightningBolts) {
             bolt.regenerate(bolt.params);
         }
-        const animation = new cloudRenderer(stage, 'animation', cloudSettings, (completed, status) => {
+        const mode = withSound ? 'animation' : 'animation-silent';
+        const animation = new cloudRenderer(stage, mode, cloudSettings, (completed, status) => {
             loadingProgress.value = completed;
             loadingStatus.textContent = status;
         });
@@ -136,7 +150,10 @@ animate.addEventListener('click', async () => {
         showEditor();
         errorMessage.textContent = error instanceof Error ? error.message : 'Could not prepare animation.';
     }
-});
+}
+
+animate.addEventListener('click', () => void startAnimation(true));
+animateWithoutSound.addEventListener('click', () => void startAnimation(false));
 
 replay.addEventListener('click', () => {
     if (renderer instanceof cloudRenderer) renderer.replay();

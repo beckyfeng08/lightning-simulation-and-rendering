@@ -18,10 +18,10 @@ export class Stage {
     // for animating lightning
     readonly lightningTiming = { revealDuration: 2, disappearAfter: 2, stayVisible: false };
     lightningPlaybackTime = 0;
-    isLightningVisible(revealTime: number) {
-        const { revealDuration, disappearAfter, stayVisible } = this.lightningTiming;
+    isLightningVisible(revealTime: number, timeSinceFade: number) {
+        const { disappearAfter, stayVisible } = this.lightningTiming;
         return revealTime >= 0 &&
-            (stayVisible || revealTime < revealDuration + disappearAfter);
+            (stayVisible || timeSinceFade < disappearAfter);
     }
 
     constructor(camera: Camera, cloud_precomputation: Cloud_Precomputation, lightGrid_precomputation: LightGrid_Precomputation, lightning: LightningGeneration, land: Land_Precomputation, readonly lightningSceneBuffers: LightningSceneBuffers) {

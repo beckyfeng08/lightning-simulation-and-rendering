@@ -13,7 +13,7 @@ struct LightningNode {
     parentIndex: u32,
     channelIndex: u32,
     depth: u32,
-    valid: u32,
+    trunkAnchorPlusOne: u32,
 };
 
 struct LightningState {
@@ -56,15 +56,34 @@ fn main(
     output.color = vec4f(vec3f(reveal.y), 1.0);
     output.lightningPos = vec3f(0.0);
 
-    if (state.complete == 0u || child.valid == 0u ||
+    if (state.complete == 0u || child.trunkAnchorPlusOne == 0u ||
         child.parentIndex == childIndex ||
-        child.parentIndex >= arrayLength(&nodes) ||
-        f32(child.depth) > reveal.x) {
+        child.parentIndex >= arrayLength(&nodes)) {
         return output;
     }
 
-    var start = nodes[child.parentIndex].position.xyz;
+    let parent = nodes[child.parentIndex];
+    var start = parent.position.xyz;
     var end = child.position.xyz;
+    let splitTrunkDepth = reveal.z;
+    if (splitTrunkDepth > 0.0) {
+        var visibleDepth = reveal.x;
+        if (child.channelIndex != 0u) {
+            // Start a branch when the trunk reaches its attachment, then finish it by the handoff.
+            let anchor = f32(child.trunkAnchorPlusOne - 1u);
+            let branchProgress = clamp((reveal.x - anchor) / max(1.0, splitTrunkDepth - anchor), 0.0, 1.0);
+            visibleDepth = mix(anchor, f32(state.maximumDepth), branchProgress);
+        }
+        let edgeProgress = clamp(visibleDepth - f32(parent.depth), 0.0, 1.0);
+        if (edgeProgress <= 0.0) {
+            return output;
+        }
+        // Long edges should grow over time instead of appearing at full length on one frame.
+        end = mix(start, end, edgeProgress);
+    } else if (f32(child.depth) > reveal.x) {
+        return output;
+    }
+
     var startClip = camera.viewProjMat * vec4f(start, 1.0);
     var endClip = camera.viewProjMat * vec4f(end, 1.0);
 

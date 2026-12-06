@@ -40,7 +40,7 @@ export class BoltGizmos {
     private drag?: AxisDrag;
 
     constructor(private device: GPUDevice, format: GPUTextureFormat, private canvas: HTMLCanvasElement,
-        private camera: Camera, private onMove: () => void, private onRelease: (bolt: LightningGeneration) => void,
+        private camera: Camera, private onMove: () => void, private onRelease: (bolt: LightningGeneration, point: Point) => void,
         private bolts: readonly LightningGeneration[], private onSelect: (bolt: LightningGeneration) => void) {
         // The camera uniform starts with the same matrix used to render the bolt.
         this.viewProjection = new Float32Array(camera.uniforms.buffer, 0, 16);
@@ -60,7 +60,7 @@ export class BoltGizmos {
             },
             primitive: { topology: 'triangle-list' },
         });
-        this.gizmoUniforms = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        this.gizmoUniforms = device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         this.bindGroup = device.createBindGroup({
             layout: this.pipeline.getBindGroupLayout(0),
             entries: [
@@ -82,20 +82,22 @@ export class BoltGizmos {
         this.handles = [];
         if (rect.width === 0 || rect.height === 0) return;
 
-        this.addHandles(bolt, bolt.startPoint, rect);
-        this.addHandles(bolt, bolt.endPoint, rect);
-        const { startPoint, endPoint } = bolt;
-        this.device.queue.writeBuffer(this.gizmoUniforms, 0, new Float32Array([
-            startPoint.x, startPoint.y, startPoint.z, handleLength,
-            endPoint.x, endPoint.y, endPoint.z, handleLength,
-            this.canvas.width, this.canvas.height, 0, 0,
-        ]));
+        const segments = bolt.segments ?? [bolt];
+        const points = segments.map(segment => segment.startPoint);
+        points.push(segments[segments.length - 1].endPoint);
+        const uniforms = new Float32Array(24);
+        for (const [index, point] of points.entries()) {
+            this.addHandles(bolt, point, rect);
+            uniforms.set([point.x, point.y, point.z, handleLength], index * 4);
+        }
+        uniforms.set([this.canvas.width, this.canvas.height], 20);
+        this.device.queue.writeBuffer(this.gizmoUniforms, 0, uniforms);
         const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: target, loadOp: 'load', storeOp: 'store' }],
         });
         pass.setPipeline(this.pipeline);
         pass.setBindGroup(0, this.bindGroup);
-        pass.draw(36); // Three quads, each with six vertices, at each endpoint.
+        pass.draw(points.length * 18); // Three quads at each control point.
         pass.end();
     }
 
@@ -238,7 +240,7 @@ export class BoltGizmos {
         const originalValue = drag.origin[axis.key];
         if (point[axis.key] === originalValue) return;
         if (event.type === 'pointerup') {
-            this.onRelease(bolt);
+            this.onRelease(bolt, point);
         } else {
             point[axis.key] = originalValue;
             this.onMove();

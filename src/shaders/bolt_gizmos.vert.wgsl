@@ -1,7 +1,7 @@
 @group(0) @binding(0) var<uniform> viewProjection: mat4x4f;
 
 struct GizmoUniforms {
-    endpoints: array<vec4f, 2>,
+    points: array<vec4f, 5>,
     screen: vec4f,
 };
 
@@ -19,7 +19,7 @@ fn main(@builtin(vertex_index) index: u32) -> GizmoVertex {
     let colors = array(vec3f(1.0, 0.27, 0.27), vec3f(0.29, 0.96, 0.51), vec3f(0.30, 0.64, 1.0));
     let segmentIndex = index / 6u;
     let axis = segmentIndex % 3u;
-    let endpoint = gizmos.endpoints[segmentIndex / 3u];
+    let endpoint = gizmos.points[segmentIndex / 3u];
     let startClip = viewProjection * vec4f(endpoint.xyz, 1.0);
     let endClip = viewProjection * vec4f(endpoint.xyz + axes[axis] * endpoint.w, 1.0);
     let hidden = GizmoVertex(vec4f(2.0, 2.0, 2.0, 1.0), colors[axis], 0.0);

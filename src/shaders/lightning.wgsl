@@ -7,7 +7,7 @@ struct LightningNode {
     parentIndex: u32,
     channelIndex: u32,
     depth: u32,
-    valid: u32,
+    trunkAnchorPlusOne: u32,
 };
 
 struct LightningState {
@@ -36,8 +36,8 @@ struct LightningParameters {
     stepLength: f32,
     directionWeight: f32,
     seed: u32,
-    padding0: f32,
-    padding1: f32,
+    joinEndpoint: u32,
+    originalBoltLength: f32,
     padding2: f32,
     secondaryMinLength: f32,
     secondaryMaxLength: f32,
@@ -88,7 +88,7 @@ struct CloudBoltEntry {
     pointOffset: u32,
     pointCount: u32,
     timingIndex: u32,
-    padding: u32,
+    visibleTipPlusOne: u32,
 };
 
 @group(0) @binding(6) var<storage, read_write> cloudBoltPositions: array<vec4f>;
@@ -250,7 +250,8 @@ fn growOneStep(channelIndex: u32) {
     let stepLength = min(channelStepLength(channel), distanceToEndpoint);
     let nPos = tipPos + growthDir * stepLength;
     let nextIndex = channel.nodeStart + channel.nodeCount;
-    nodes[nextIndex] = LightningNode(vec4f(nPos, 1.0), tipInd, channelIndex, nodes[tipInd].depth + 1u, 1u);
+    nodes[nextIndex] = LightningNode(vec4f(nPos, 1.0), tipInd, channelIndex,
+        nodes[tipInd].depth + 1u, nodes[tipInd].trunkAnchorPlusOne);
     channels[channelIndex].nodeCount = channel.nodeCount + 1u;
     if (length(endPoint - nPos) <= delR) {
         attractors[endInd].position.w = 0.0;
@@ -284,7 +285,11 @@ fn prepareBranch(channelIndex: u32, parentChannelIndex: u32, rootIndex: u32) {
         minimumLength = params.tertiaryMinLength;
         maximumLength = params.tertiaryMaxLength;
     }
-    let branchLength = parent.start.w * mix(minimumLength, maximumLength, branchRandom(seed + 2u));
+    var referenceLength = parent.start.w;
+    if (params.joinEndpoint != 0u && parent.order == 0u) {
+        referenceLength = params.originalBoltLength;
+    }
+    let branchLength = referenceLength * mix(minimumLength, maximumLength, branchRandom(seed + 2u));
     let endpoint = root.position.xyz + direction * branchLength;
 
     var nodeStart = PRIMARY_NODES + (channelIndex - 1u) * SECONDARY_NODES;
@@ -305,7 +310,9 @@ fn prepareBranch(channelIndex: u32, parentChannelIndex: u32, rootIndex: u32) {
         nodeStart, nodeCapacity, 1u, RUNNING,
         attractorStart, attractorCount, rootIndex, order
     );
-    nodes[nodeStart] = LightningNode(root.position, rootIndex, channelIndex, root.depth, 1u);
+    // Tertiary branches inherit the original trunk attachment from their parent branch.
+    let trunkAnchorPlusOne = select(root.trunkAnchorPlusOne, root.depth + 1u, parent.order == 0u);
+    nodes[nodeStart] = LightningNode(root.position, rootIndex, channelIndex, root.depth, trunkAnchorPlusOne);
 
     let envelopeForward = normalize(endpoint - root.position.xyz);
     let envelopeSide = perpendicular(envelopeForward);
@@ -411,6 +418,15 @@ fn growTertiary(@builtin(global_invocation_id) id: vec3u) {
 }
 
 fn summarizeBolt() {
+    if (params.joinEndpoint != 0u) {
+        let primary = channels[0];
+        if (primary.nodeCount == 1u) {
+            nodes[1] = LightningNode(primary.endpoint, 0u, 0u, 1u, 1u);
+            channels[0].nodeCount = 2u;
+        } else {
+            nodes[primary.nodeCount - 1u].position = primary.endpoint;
+        }
+    }
     state.maximumDepth = 0u;
     for (var index = 0u; index < arrayLength(&channels); index++) {
         let channel = channels[index];
@@ -437,7 +453,7 @@ fn summarize() {
 @compute @workgroup_size(1)
 fn summarizeCloudBolt() {
     summarizeBolt();
-    let pointOffset = cloudBoltSlot.x * cloudBoltSlot.y;
+    let pointOffset = cloudBoltSlot.y;
     writeCloudBoltEntryAndTiming(pointOffset);
     for (var point = 0u; point < boltPoints.count; point++) {
         cloudBoltPositions[pointOffset + point] = boltPoints.points[point];
