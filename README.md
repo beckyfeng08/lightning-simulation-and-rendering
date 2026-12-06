@@ -1,31 +1,63 @@
-# WebGPU Typescript Starter
+# Lightning Simulation and Rendering
+TODO: link to simulation
+Dec 2026
 
-The boilerplate to help you quickly start building your simple WebGPU web page. You might find it useful if you want to focus on WebGPU development or not familiar with front end stuff.
+## Authors:
+Rebecca Feng | LinkedIn | Website | Github
+Rose Kelly | LinkedIn | Website | Github
+Thomas Lee | LinkedIn | Website | Github
 
-## Getting started
+TODO: put a gif or video the application
 
+### Tested on
+TODO: put in your computer specs here
+
+## How to build and run
+```sh
+git clone https://github.com/rosekelly6400/lightning-simulation-and-rendering.git
+```
+```sh
+cd lightning-simulation-and-rendering
+```
 ```sh
 npm install
 ```
-
-### Develop
-
 ```sh
 npm run dev
 ```
+Copy and paste the local host link onto Google Chrome or a WebGPU compatible browser. Make sure that Graphics Acceleration is turned on in your browser's settings
 
-### Build
+## Contents
+- 1. Overview
+- 2. Implementation details
+  - 2.1 Lightning
+  - 2.2 Clouds
+  - 2.3 Sound
+- 3. Performance details
+  - 3.1 Lightning
+  - 3.2 Clouds
+  - 3.3 Sound
+- 4. References
 
-```sh
-npm run build
-```
+## 1. Overview
 
-The built site goes into `dist/`.
+## 2. Implementation details
 
-Your static assets (e.g. textures, models) can go into `public/`, which will be copied directly when built.
+### 2.1 Lightning
 
-## Descriptions
+### 2.2 Clouds
 
+### 2.3 Sound
+
+## 3. Performance Details
+
+### 3.1 Lightning
+### 3.2 Clouds
+### 3.3 Sound
+
+## 4. References
+
+### WebGPU
 Dependencies used, and why they are used
 - [Vite](https://github.com/vitejs/vite)
   - Frontend tooling to make development and deployment easier.
@@ -38,7 +70,6 @@ Dependencies used, and why they are used
 - [tweakpane](https://cocopon.github.io/tweakpane/) the new dat.GUI thing.
   - [@tweakpane/core](https://www.npmjs.com/package/@tweakpane/core) for typescript support.
 
-You can write your shader in separate `.wgsl` file and import as plain string
 
 ```typescript
 import triangleVertWGSL from './shaders/triangle.vert.wgsl';
