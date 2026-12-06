@@ -2,12 +2,12 @@
 TODO: link to simulation
 Dec 2026
 
+TODO: put a gif or video the application
+
 ## Authors:
 - Rebecca Feng | LinkedIn | Website | Github
 - Rose Kelly | LinkedIn | Website | Github
 - Thomas Lee | LinkedIn | Website | Github
-
-TODO: put a gif or video the application
 
 ### Tested on
 TODO: put in your computer specs here
