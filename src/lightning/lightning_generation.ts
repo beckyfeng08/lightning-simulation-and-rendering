@@ -2,6 +2,7 @@ import * as renderer from '../renderer';
 import lightningShader from '../shaders/lightning.wgsl';
 import type { Stage } from '../stage/stage';
 import { ThunderSound } from '../sound/thunder_sound';
+import { SIM_TO_METERS } from '../sound/units';
 
 export const lightningLayout = {
     primaryNodes: 1024,
@@ -195,6 +196,8 @@ export class LightningGeneration {
     }
 
     reveal = { appearAt: 0 };
+    segments?: readonly LightningGeneration[];
+    originalBoltLength = 0;
     private readbackFailed = false;
     revealDepth = 0;
     readonly nodeCapacity = totalNodes;
@@ -341,7 +344,9 @@ export class LightningGeneration {
             params.stepLength, params.directionWeight,
         ]);
 
-        new Uint32Array(data)[4] = params.seed;
+        new Uint32Array(data)[4] = this.segmentSeed(params.seed);
+        new Uint32Array(data)[5] = Number(this.segments !== undefined);
+        new Float32Array(data)[6] = this.originalBoltLength;
 
         new Float32Array(data).set([
             params.secondaryMinLengthPercent / 100,
@@ -357,8 +362,37 @@ export class LightningGeneration {
     private initialNode() {
         const data = new ArrayBuffer(32);
         new Float32Array(data).set([...this.pointTuple(this.startPoint), 1]);
-        new Uint32Array(data)[7] = 1; // parent, channel, depth, valid
+        new Uint32Array(data)[7] = 1; // Trunk attachment depth plus one. Zero marks unused nodes.
         return data;
+    }
+
+    private segmentSeed(seed: number) {
+        return (seed + (this.segments?.indexOf(this) ?? 0)) >>> 0;
+    }
+
+    playbackTiming(revealDuration: number) {
+        const start = this.reveal.appearAt;
+        const segments = this.segments;
+        if (!segments) return { appearAt: start, duration: revealDuration, fadeAt: start + revealDuration };
+
+        let totalLength = 0;
+        let precedingLength = 0;
+        let segmentLength = 0;
+        for (const segment of segments) {
+            const length = pointDistance(segment.startPoint, segment.endPoint);
+            if (segment === this) {
+                precedingLength = totalLength;
+                segmentLength = length;
+            }
+            totalLength += length;
+        }
+        //for segments, this is how we set appear and duration times
+        const secondsPerUnit = totalLength > 0 ? revealDuration / totalLength : 0;
+        return {
+            appearAt: start + precedingLength * secondsPerUnit,
+            duration: segmentLength * secondsPerUnit,
+            fadeAt: start + revealDuration,
+        };
     }
 
     // called when we reset the sim with the new bolt params
@@ -367,7 +401,7 @@ export class LightningGeneration {
         this.generatedThunderSound = undefined;
         this.readbackFailed = false;
         renderer.device.queue.writeBuffer(this.lightningBoltPointBuffer, 0, new Uint8Array(16 + maxNodes * 16));
-        const attractors = generateAttractors(this.pointTuple(this.startPoint), this.pointTuple(this.endPoint), 2048, 2.0, params.seed);
+        const attractors = generateAttractors(this.pointTuple(this.startPoint), this.pointTuple(this.endPoint), 2048, 2.0, this.segmentSeed(params.seed));
         attractors.push({ position: this.pointTuple(this.endPoint), active: true });
         renderer.device.queue.writeBuffer(this.attractorBuffer, 0, packAttractors(attractors));
         renderer.device.queue.writeBuffer(this.lightningNodeBuffer, 0, new Uint8Array(totalNodes * 32));
@@ -429,6 +463,7 @@ export class LightningGeneration {
             entries: [
                 { binding: 1, resource: { buffer: this.lightningNodeBuffer } },
                 { binding: 2, resource: { buffer: this.lightningStateBuffer } },
+                { binding: 3, resource: { buffer: this.parameterBuffer } },
                 { binding: 4, resource: { buffer: this.channelBuffer } },
                 { binding: 5, resource: { buffer: this.lightningBoltPointBuffer } },
                 ...outputBindings,
@@ -514,17 +549,24 @@ export class LightningGeneration {
         if (duration > 0) {
             progress = Math.min(1, this.revealElapsed / duration);
         }
-        this.revealDepth = Math.floor(this.maximumDepth * progress + 0.000001);
-        renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0, new Float32Array([this.revealDepth, brightness, 0, 0]));
+        const trunkDepth = this.segments && this.thunderSound
+            ? this.thunderSound.pointCount - 1
+            : this.maximumDepth;
+        const exactDepth = trunkDepth * progress;
+        this.revealDepth = Math.floor(exactDepth + 0.000001);
+        const splitTrunkDepth = this.segments ? trunkDepth : 0;
+        const drawDepth = splitTrunkDepth > 0 ? exactDepth : this.revealDepth;
+        renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0,
+            new Float32Array([drawDepth, brightness, splitTrunkDepth, 0]));
     }
 }
 
 const boltRecordBytes = 16;
 const pointsPerBolt = maxNodes;
 
-export function lightningBrightness(elapsed: number, timing: Stage['lightningTiming']) {
+export function lightningBrightness(timeSinceFade: number, timing: Stage['lightningTiming']) {
     if (timing.stayVisible || timing.disappearAfter <= 0) return 1;
-    const timeLeft = timing.revealDuration + timing.disappearAfter - elapsed;
+    const timeLeft = timing.disappearAfter - timeSinceFade;
     return Math.max(0, Math.min(1, timeLeft / timing.disappearAfter));
 }
 
@@ -543,7 +585,11 @@ interface CloudBoltRecord {
     generation: number;
     appearAt: number;
     duration: number;
+    fadeAt: number;
     ready: boolean;
+    pointOffset: number;
+    segmentGenerations?: number[];
+    visibleTip?: number;
 }
 
 export class LightningSceneBuffers {
@@ -586,15 +632,28 @@ export class LightningSceneBuffers {
         const buffers = this.getBuffers(bolts.length);
         const summary = this.cloudSummaryPipeline ??= createLightningPipeline(device, 'summarizeCloudBolt');
 
-        for (const [index, bolt] of bolts.entries()) {
+        let strikeCount = 0;
+
+        //here bolt index is the bolt we are looking at (may be a segment of a main bolt but might be just alone)
+        for (const [boltIndex, bolt] of bolts.entries()) {
+            if (bolt.segments && bolt.segments[0] !== bolt) continue;
+            // only main bolts (no strike)
+            const index = strikeCount++;
+            const pointOffset = boltIndex * pointsPerBolt;
+
+            // a segmented lighting bolt is handled in update split strike
+            if (bolt.segments) {
+                this.updateSplitStrike(encoder, buffers, index, pointOffset, bolt.segments, deltaTime, playbackTime, timing);
+                continue;
+            }
             const previous = this.cloudBoltRecords[index];
-            const { appearAt } = bolt.reveal;
+            const { appearAt, duration: segmentDuration, fadeAt } = bolt.playbackTiming(duration);
             const recordOffset = index * boltRecordBytes;
             const summarize = () => {
                 const offset = index * buffers.slotStride;
                 const parameters = new ArrayBuffer(boltRecordBytes);
-                new Uint32Array(parameters).set([index, pointsPerBolt]);
-                new Float32Array(parameters).set([appearAt, duration], 2);
+                new Uint32Array(parameters).set([index, pointOffset]);
+                new Float32Array(parameters).set([appearAt, segmentDuration], 2);
                 device.queue.writeBuffer(buffers.slotParameters, offset, parameters);
                 bolt.encodeCloudSummary(encoder, summary, [
                     { 
@@ -612,29 +671,126 @@ export class LightningSceneBuffers {
 
             const generated = bolt.compute(encoder, summarize);
             if (!generated) {
-                if (previous?.bolt !== bolt || previous.generation !== bolt.generationVersion) {
+                if (previous?.bolt !== bolt || previous.generation !== bolt.generationVersion || previous.pointOffset !== pointOffset) {
                     summarize();
-                } else if (previous.appearAt !== appearAt || previous.duration !== duration) {
-                    device.queue.writeBuffer(buffers.timing, recordOffset, new Float32Array([appearAt, duration]));
+                } else if (previous.appearAt !== appearAt || previous.duration !== segmentDuration) {
+                    device.queue.writeBuffer(buffers.timing, recordOffset, new Float32Array([appearAt, segmentDuration]));
                 }
             }
             const elapsed = playbackTime - appearAt;
-            bolt.updateReveal(deltaTime, duration, elapsed, lightningBrightness(elapsed, timing));
+            bolt.updateReveal(deltaTime, segmentDuration, elapsed, lightningBrightness(playbackTime - fadeAt, timing));
             const ready = bolt.revealReady;
-            if (previous?.ready !== ready) {
-                device.queue.writeBuffer(buffers.timing, recordOffset + 12, new Float32Array([Number(ready)]));
+            if (previous?.ready !== ready || previous.fadeAt !== fadeAt) {
+                device.queue.writeBuffer(buffers.timing, recordOffset + 12, new Float32Array([ready ? fadeAt + 1 : 0]));
             }
-            this.cloudBoltRecords[index] = { bolt, generation: bolt.generationVersion, appearAt, duration, ready };
+            this.cloudBoltRecords[index] = { bolt, generation: bolt.generationVersion, appearAt, duration: segmentDuration, fadeAt, ready, pointOffset };
         }
-        const boltCount = bolts.length;
-        if (this.cloudBoltRecords.length > boltCount) {
-            encoder.clearBuffer(buffers.boltList, boltCount * boltRecordBytes,
-                (this.cloudBoltRecords.length - boltCount) * boltRecordBytes);
-            this.cloudBoltRecords.length = boltCount;
+        if (this.cloudBoltRecords.length > strikeCount) {
+            encoder.clearBuffer(buffers.boltList, strikeCount * boltRecordBytes,
+                (this.cloudBoltRecords.length - strikeCount) * boltRecordBytes);
+            this.cloudBoltRecords.length = strikeCount;
         }
         device.queue.writeBuffer(buffers.playback, 0,
             new Float32Array([playbackTime, disappearAfter, Number(stayVisible), 0]));
         return buffers;
+    }
+
+    private updateSplitStrike(
+        encoder: GPUCommandEncoder,
+        buffers: SharedLightningBuffers,
+        cloudIndex: number,
+        pointOffset: number,
+        segments: readonly LightningGeneration[],
+        deltaTime: number,
+        playbackTime: number,
+        timing: Stage['lightningTiming'],
+    ) {
+        const firstSegment = segments[0];
+        const appearAt = firstSegment.reveal.appearAt;
+        const duration = timing.revealDuration;
+        const fadeAt = appearAt + duration;
+        const brightness = lightningBrightness(playbackTime - fadeAt, timing);
+        const previous = this.cloudBoltRecords[cloudIndex];
+
+        let allSegmentsReady = true;
+        let joinedPointCount = 0;
+        let visibleTip = 0;
+        let needsPointCopy = previous?.bolt !== firstSegment ||
+            previous.pointOffset !== pointOffset || !previous.ready;
+
+        // update the segment reveals and find the tip in the joined path
+        for (const [segmentIndex, segment] of segments.entries()) {
+            segment.compute(encoder);
+            const segmentTiming = segment.playbackTiming(duration);
+            const elapsed = playbackTime - segmentTiming.appearAt;
+            segment.updateReveal(deltaTime, segmentTiming.duration, elapsed, brightness);
+
+            const segmentPointCount = segment.thunderSound?.pointCount ?? 0;
+            if (segmentPointCount === 0) {
+                allSegmentsReady = false;
+            }
+            if (previous?.segmentGenerations?.[segmentIndex] !== segment.generationVersion) {
+                needsPointCopy = true;
+            }
+
+            const sharedPointCount = segmentIndex === 0 ? 0 : 1;
+            if (elapsed >= 0 && segmentPointCount > 0) {
+                // A later segment starts at the last point already counted.
+                const segmentStart = joinedPointCount - sharedPointCount;
+                const segmentTip = Math.min(segment.revealDepth, segmentPointCount - 1);
+                visibleTip = segmentStart + segmentTip;
+            }
+            joinedPointCount += Math.max(0, segmentPointCount - sharedPointCount);
+        }
+
+        // cecopy the joined path after regeneration or a change in its buffer location
+        if (allSegmentsReady && needsPointCopy) {
+            let destinationPoint = pointOffset;
+            for (const [segmentIndex, segment] of segments.entries()) {
+                const sharedPointCount = segmentIndex === 0 ? 0 : 1;
+                const pointsToCopy = segment.thunderSound!.pointCount - sharedPointCount;
+                if (pointsToCopy === 0) continue;
+                const sourceOffsetBytes = 16 + sharedPointCount * boltRecordBytes;
+                encoder.copyBufferToBuffer(
+                    segment.lightningBoltPointBuffer, sourceOffsetBytes,
+                    buffers.positions, destinationPoint * boltRecordBytes,
+                    pointsToCopy * boltRecordBytes,
+                );
+                destinationPoint += pointsToCopy;
+            }
+        }
+
+        const recordOffset = cloudIndex * boltRecordBytes;
+        const readinessChanged = previous?.ready !== allSegmentsReady;
+        if (needsPointCopy || readinessChanged || previous.visibleTip !== visibleTip) {
+            const activePointCount = allSegmentsReady ? joinedPointCount : 0;
+            // zero tip field is reserved for regular bolts so we store the split tip plus one
+            const visibleTipPlusOne = visibleTip + 1;
+            this.device.queue.writeBuffer(buffers.boltList, recordOffset,
+                new Uint32Array([pointOffset, activePointCount, cloudIndex, visibleTipPlusOne]));
+        }
+        if (needsPointCopy || readinessChanged || previous.fadeAt !== fadeAt || previous.appearAt !== appearAt) {
+            // the shader reads the explicit tip, so it does not need a maximum depth
+            const fadeAtPlusOne = allSegmentsReady ? fadeAt + 1 : 0;
+            this.device.queue.writeBuffer(buffers.timing, recordOffset,
+                new Float32Array([appearAt, duration, 0, fadeAtPlusOne]));
+        }
+
+        // saving the values that let the next frame skip redundant copies and writes
+        const segmentGenerations = needsPointCopy
+            ? segments.map(segment => segment.generationVersion)
+            : previous.segmentGenerations;
+        this.cloudBoltRecords[cloudIndex] = {
+            bolt: firstSegment,
+            generation: firstSegment.generationVersion,
+            appearAt,
+            duration,
+            fadeAt,
+            ready: allSegmentsReady,
+            pointOffset,
+            segmentGenerations,
+            visibleTip,
+        };
     }
 }
 
@@ -654,10 +810,80 @@ export function addLightningBolt(stage: Stage, source = stage.lightningBolts[0])
 }
 
 export function removeLightningBolt(stage: Stage, bolt: LightningGeneration) {
-    const index = stage.lightningBolts.indexOf(bolt);
-    if (index < 0 || stage.lightningBolts.length === 1) {
+    const segments = bolt.segments ?? [bolt];
+    const index = stage.lightningBolts.indexOf(segments[0]);
+    if (index < 0 || stage.lightningBolts.length === segments.length) {
         return;
     }
-    stage.lightningBolts.splice(index, 1);
+    stage.lightningBolts.splice(index, segments.length);
+    for (const segment of segments) segment.destroy();
+}
+
+type BoltPoint = LightningGeneration['startPoint'];
+
+function pointDistance(a: BoltPoint, b: BoltPoint) {
+    return Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+}
+
+export function splitLightningBolt(stage: Stage, bolt: LightningGeneration) {
+    const index = stage.lightningBolts.indexOf(bolt);
+
+    // will not split a lightning bolt already split
+    if (index < 0 || bolt.segments) return;
+
+    const start = bolt.startPoint;
+    const end = bolt.endPoint;
+    const originalBoltLength = pointDistance(start, end);
+    const path = [{ x: start.x, y: start.y, z: start.z }];
+    const positions = bolt.thunderSound?.worldPositions;
+    //converting to meters 
+    if (positions) {
+        for (let i = 3; i < positions.length; i += 3) {
+            path.push({ x: positions[i] / SIM_TO_METERS, y: positions[i + 1] / SIM_TO_METERS, z: positions[i + 2] / SIM_TO_METERS });
+        }
+    }
+    path.push({ x: end.x, y: end.y, z: end.z });
+    // computing distance along the path
+    const distances = [0];
+    for (let i = 1; i < path.length; i++) {
+        distances.push(distances[i - 1] + pointDistance(path[i - 1], path[i]));
+    }
+
+    const points = [path[0]];
+    const total = distances[distances.length - 1];
+    let edge = 1;
+    // finding the dividing internal points
+    for (let i = 1; i < 4; i++) {
+        const distance = total * i / 4;
+        while (distances[edge] < distance) edge++;
+        const a = path[edge - 1];
+        const b = path[edge];
+        const length = distances[edge] - distances[edge - 1];
+        const t = length > 0 ? (distance - distances[edge - 1]) / length : 0;
+        points.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
+    }
+    points.push(path[path.length - 1]);
+
+    // make our actual lightning
+    const segments: LightningGeneration[] = [];
+    try {
+        for (let i = 0; i < 4; i++) {
+            const segment = new LightningGeneration();
+            segments.push(segment);
+            segment.segments = segments;
+            segment.originalBoltLength = originalBoltLength;
+            segment.reveal = bolt.reveal;
+            segment.startPoint = points[i];
+            segment.endPoint = points[i + 1];
+            segment.params = bolt.params;
+            segment.regenerate(segment.params);
+        }
+    } catch (error) {
+        for (const segment of segments) segment.destroy();
+        throw error;
+    }
+    //replaces our original lighting bolt with now 4 segments 
+    stage.lightningBolts.splice(index, 1, segments[0], segments[1], segments[2], segments[3]);
     bolt.destroy();
+    return segments[0];
 }

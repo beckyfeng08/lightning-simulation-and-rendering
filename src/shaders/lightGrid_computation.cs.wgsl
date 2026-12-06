@@ -42,14 +42,14 @@ struct BoltOffset {
     pointOffset: u32,
     pointCount: u32,
     timingIndex: u32,
-    padding: u32,
+    visibleTipPlusOne: u32,
 };
 
 struct BoltTiming {
     appearAt: f32,
     duration: f32,
     maximumDepth: f32,
-    ready: f32,
+    fadeAtPlusOne: f32,
 };
 
 struct LightningPlayback {
@@ -194,13 +194,14 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
       let timing = lightningTiming[bolt.timingIndex];
       let elapsed = lightningPlayback.time - timing.appearAt;
       // checks for valid timing and if the bolt should not be visible anymore (this is the last if statment)
-      if (timing.ready == 0.0 || elapsed < 0.0 ||
-          (lightningPlayback.stayVisible == 0.0 && elapsed >= timing.duration + lightningPlayback.disappearAfter)) {
+      let sinceFade = lightningPlayback.time - (timing.fadeAtPlusOne - 1.0);
+      if (timing.fadeAtPlusOne == 0.0 || elapsed < 0.0 ||
+          (lightningPlayback.stayVisible == 0.0 && sinceFade >= lightningPlayback.disappearAfter)) {
         continue;
       }
       var lightBrightness = 1.0;
       if (lightningPlayback.stayVisible == 0.0 && lightningPlayback.disappearAfter > 0.0) {
-        let timeLeft = timing.duration + lightningPlayback.disappearAfter - elapsed;
+        let timeLeft = lightningPlayback.disappearAfter - sinceFade;
         lightBrightness = clamp(timeLeft / lightningPlayback.disappearAfter, 0.0, 1.0);
       }
 
@@ -210,7 +211,10 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
         progress = min(1.0, elapsed / timing.duration);
       }
       // getting the depth of our lightning "tree" based on the ratio of how much should be revealed
-      let revealDepth = u32(floor(timing.maximumDepth * progress + 0.000001));
+      var revealDepth = u32(floor(timing.maximumDepth * progress + 0.000001));
+      if (bolt.visibleTipPlusOne != 0u) {
+        revealDepth = bolt.visibleTipPlusOne - 1u;
+      }
       // shouldn't show anything at the beggining
       if (revealDepth == 0) {
         continue;
