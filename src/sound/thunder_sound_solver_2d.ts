@@ -268,7 +268,7 @@ export class ThunderSoundSolver2D
 
         // normalize audio's volume is preserved through keeping track of gain
         this.mGain = Math.min(peak, 2);
-        return { samples, fs, gain: this.mGain };
+        return { samples, fs, gain: this.mGain};
     }
 
    public download_recording(use_lowpass: boolean = true): void {
