@@ -3,9 +3,9 @@ TODO: link to simulation
 Dec 2026
 
 ## Authors:
-Rebecca Feng | LinkedIn | Website | Github
-Rose Kelly | LinkedIn | Website | Github
-Thomas Lee | LinkedIn | Website | Github
+- Rebecca Feng | LinkedIn | Website | Github
+- Rose Kelly | LinkedIn | Website | Github
+- Thomas Lee | LinkedIn | Website | Github
 
 TODO: put a gif or video the application
 
