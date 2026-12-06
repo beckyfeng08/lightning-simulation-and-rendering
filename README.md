@@ -28,16 +28,16 @@ npm run dev
 Copy and paste the local host link onto Google Chrome or a WebGPU compatible browser. Make sure that Graphics Acceleration is turned on in your browser's settings
 
 ## Contents
-- 1. Overview
-- 2. Implementation details
-  - 2.1 Lightning
-  - 2.2 Clouds
-  - 2.3 Sound
-- 3. Performance details
-  - 3.1 Lightning
-  - 3.2 Clouds
-  - 3.3 Sound
-- 4. References
+1. Overview
+2. Implementation details
+  2.1 Lightning
+  2.2 Clouds
+  2.3 Sound
+3. Performance details
+  3.1 Lightning
+  3.2 Clouds
+  3.3 Sound
+4. References
 
 ## 1. Overview
 
