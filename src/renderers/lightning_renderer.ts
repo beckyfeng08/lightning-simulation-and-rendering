@@ -257,6 +257,13 @@ export class LightningDrawing {
             }
         });
         rebuild();
+        return (bolt: LightningGeneration) => {
+            const index = this.stage.lightningBolts.indexOf(bolt);
+            if (index < 0 || selection.bolt === index) return;
+            selection.bolt = index;
+            selector.refresh();
+            if (this.generation !== bolt) showControls();
+        };
     }
 
     private addBoltControls(pane: Pane | FolderApi, showAppearControl: boolean) {

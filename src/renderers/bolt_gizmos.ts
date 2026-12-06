@@ -3,6 +3,7 @@ import gizmoVertexShader from '../shaders/bolt_gizmos.vert.wgsl';
 import gizmoFragmentShader from '../shaders/bolt_gizmos.frag.wgsl';
 import type { Camera } from '../stage/camera';
 import type { LightningGeneration } from '../lightning/lightning_generation';
+import { SIM_TO_METERS } from '../sound/units';
 
 type Point = LightningGeneration['startPoint'];
 type ScreenPoint = { x: number; y: number };
@@ -39,7 +40,8 @@ export class BoltGizmos {
     private drag?: AxisDrag;
 
     constructor(private device: GPUDevice, format: GPUTextureFormat, private canvas: HTMLCanvasElement,
-        private camera: Camera, private onMove: () => void, private onRelease: (bolt: LightningGeneration) => void) {
+        private camera: Camera, private onMove: () => void, private onRelease: (bolt: LightningGeneration) => void,
+        private bolts: readonly LightningGeneration[], private onSelect: (bolt: LightningGeneration) => void) {
         // The camera uniform starts with the same matrix used to render the bolt.
         this.viewProjection = new Float32Array(camera.uniforms.buffer, 0, 16);
         const vertexModule = device.createShaderModule({ label: 'Bolt gizmos vertex', code: gizmoVertexShader });
@@ -142,6 +144,40 @@ export class BoltGizmos {
         return distance;
     }
 
+    private pickBolt(x: number, y: number, rect: DOMRect) {
+        let nearest: LightningGeneration | undefined;
+        let bestDistance = 10;
+        for (const bolt of this.bolts) {
+            const points = bolt.thunderSound?.worldPositions;
+            if (!points) continue;
+
+            let previous: ScreenPoint | undefined;
+            for (let i = 0; i < points.length; i += 3) {
+                const point = this.project({
+                    x: points[i] / SIM_TO_METERS,
+                    y: points[i + 1] / SIM_TO_METERS,
+                    z: points[i + 2] / SIM_TO_METERS,
+                }, rect);
+                if (previous && point) {
+                    const dx = point.x - previous.x;
+                    const dy = point.y - previous.y;
+                    const lengthSquared = dx * dx + dy * dy;
+                    const along = lengthSquared > 0
+                        ? ((x - previous.x) * dx + (y - previous.y) * dy) / lengthSquared
+                        : 0;
+                    const fraction = Math.min(1, Math.max(0, along));
+                    const distance = Math.hypot(x - previous.x - dx * fraction, y - previous.y - dy * fraction);
+                    if (distance < bestDistance) {
+                        nearest = bolt;
+                        bestDistance = distance;
+                    }
+                }
+                previous = point;
+            }
+        }
+        return nearest;
+    }
+
     private startDrag = (event: PointerEvent) => {
         if (event.button !== 0 || this.drag || document.pointerLockElement) return;
         const rect = this.canvas.getBoundingClientRect();
@@ -160,7 +196,14 @@ export class BoltGizmos {
                 bestDistance = distance;
             }
         }
-        if (!nearest) return;
+        if (!nearest) {
+            const bolt = this.pickBolt(x, y, rect);
+            if (bolt) {
+                event.preventDefault();
+                this.onSelect(bolt);
+            }
+            return;
+        }
 
         const origin = { ...nearest.point };
         const startDistance = this.axisDistance(event, origin, nearest.axis.index);

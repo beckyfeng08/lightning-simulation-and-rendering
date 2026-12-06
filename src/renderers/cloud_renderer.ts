@@ -87,12 +87,12 @@ export class cloudRenderer extends renderer.Renderer {
             });
             const lightningControls = this.pane.addFolder({ title: 'Lightning' });
             lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-            this.lightningDrawing.addControls(lightningControls, true, false);
+            const selectBolt = this.lightningDrawing.addControls(lightningControls, true, false);
             //adding bolt gizmos for just editing
             this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
                 this.camera, () => this.pane?.refresh(), bolt => {
                     if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
-                });
+                }, stage.lightningBolts, selectBolt);
 
             const profileData = this.pane.addFolder({title: 'Profiling Information'});
             profileData.addMonitor(this.cloud_precomputation.params, 'cloudComputeTime', {readonly: true, label: 'Cloud Compute (ms)'});
