@@ -2,6 +2,7 @@ import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
 import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl?raw";
+import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime, getTimeResult_twoGPUTimes} from '../utils/util'
 
 export class FDTD_2D extends FDTD {
     // READ: currently doesn't have pml for sake of simplicity adn to have something, but will implement later. padding is reserved for it
@@ -53,6 +54,10 @@ export class FDTD_2D extends FDTD {
 
     // end compute passes per interval so that device isn't lost
     private readonly stepsPerInterval: number = 256;
+
+    params = {
+                fdtd2ComputeTime: 0.0, fdtd2ComputeAvg: 0.0, fdtd2ComputeNumPasses: 0,
+            };
 
 
     constructor(
@@ -283,6 +288,10 @@ export class FDTD_2D extends FDTD {
 
     override async start_simulation(debug: boolean=true): Promise<Float32Array> {
 
+        const querySetFtd2Compute = makeQuerySet(device);
+        const resolveBufferFtd2Compute = makeResolveBuffer(device);
+        const resultBufferFtd2Compute = makeResultBuffer(device);
+
         const checkpoint1 = performance.now();
 
         this.write_uniforms();
@@ -312,7 +321,12 @@ export class FDTD_2D extends FDTD {
             const n = Math.min(this.stepsPerInterval, itersleft);
             const encoder = device.createCommandEncoder();
 
-            const computePass = encoder.beginComputePass();
+            const computePass = encoder.beginComputePass( {
+                timestampWrites: {
+                querySet: querySetFtd2Compute,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1 }
+            });
             computePass.setBindGroup(0, this.compute_bindgroup);
 
             for (let i = 0; i < n; i++) {
@@ -332,6 +346,7 @@ export class FDTD_2D extends FDTD {
                 computePass.dispatchWorkgroups(1); // jsut need one to record and update step counter
             }
             computePass.end();
+            await resolveTiming(encoder, querySetFtd2Compute, resolveBufferFtd2Compute, resultBufferFtd2Compute);
 
             itersleft -= n;
 
@@ -347,6 +362,13 @@ export class FDTD_2D extends FDTD {
             }
 
             device.queue.submit([encoder.finish()]);
+            await getTimeResult(resultBufferFtd2Compute).then(gpuTime => {
+                this.params.fdtd2ComputeTime = convertNanoSecondsToMilliseconds(gpuTime.valueOf());
+                if(gpuTime.valueOf() > 0) {
+                    this.params.fdtd2ComputeAvg = getAverageTime(this.params.fdtd2ComputeAvg, this.params.fdtd2ComputeNumPasses, gpuTime.valueOf());
+                    this.params.fdtd2ComputeNumPasses = this.params.fdtd2ComputeNumPasses + 1;
+                }
+            })
 
         }
 

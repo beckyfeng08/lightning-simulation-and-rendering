@@ -423,7 +423,7 @@ export class LightningGeneration {
         return true;
     }
 
-    encodeCloudSummary(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, outputBindings: GPUBindGroupEntry[]) {
+    encodeCloudSummary(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, outputBindings: GPUBindGroupEntry[], querySet : GPUQuerySet) {
         const bindGroup = renderer.device.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
             entries: [
@@ -434,7 +434,13 @@ export class LightningGeneration {
                 ...outputBindings,
             ],
         });
-        const pass = encoder.beginComputePass();
+        const pass = encoder.beginComputePass(
+            {timestampWrites: {
+                querySet: querySet,
+                beginningOfPassWriteIndex: 2,
+                endOfPassWriteIndex: 3
+            }}
+        );
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, bindGroup);
         pass.dispatchWorkgroups(1);
@@ -574,7 +580,7 @@ export class LightningSceneBuffers {
     }
 
     update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
-        playbackTime: number, timing: Stage['lightningTiming']) {
+        playbackTime: number, timing: Stage['lightningTiming'], querySet: GPUQuerySet) {
         const { revealDuration: duration, disappearAfter, stayVisible } = timing;
         const device = this.device;
         const buffers = this.getBuffers(bolts.length);
@@ -601,7 +607,7 @@ export class LightningSceneBuffers {
                             buffer: buffers.boltList } },
                     { binding: 8, resource: { buffer: buffers.slotParameters, offset, size: boltRecordBytes } },
                     { binding: 9, resource: { buffer: buffers.timing } },
-                ]);
+                ], querySet);
             };
 
             const generated = bolt.compute(encoder, summarize);

@@ -59,7 +59,7 @@ export class LightningBloom {
         return view;
     }
 
-    render(encoder: GPUCommandEncoder, canvasTarget: GPUTextureView, strength: number) {
+    render(encoder: GPUCommandEncoder, canvasTarget: GPUTextureView, strength: number, querySet : GPUQuerySet = null) {
         if (this.additive && strength <= 0) return;
         const source = this.source;
         if (!source) throw new Error('Prepare the lightning target before rendering bloom');
@@ -67,6 +67,10 @@ export class LightningBloom {
         this.device.queue.writeBuffer(this.settings, 0, new Float32Array([strength, 0, 0, 0]));
         const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: canvasTarget, loadOp: this.additive ? 'load' : 'clear', storeOp: 'store' }],
+            ...(querySet !== null && {timestampWrites: {
+                querySet: querySet,
+                beginningOfPassWriteIndex: 2,
+                endOfPassWriteIndex: 3 }})
         });
         pass.setPipeline(this.composite);
         pass.setBindGroup(0, source.bindGroup);
