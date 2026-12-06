@@ -68,7 +68,7 @@ export class FDTD_2D extends FDTD {
         super(dx, dt, numiters);
         this.dt = Math.min(this.dt, this.dx / (Math.sqrt(2) * FDTD.c));
         // print how the frequencies the signal can represent
-        console.log(`dt = ${this.dt.toExponential(3)} s, represents up to ~${(FDTD.c / (2 * this.dx)).toFixed(0)} Hz`);
+        console.log(`dt = ${this.dt.toExponential(3)} s, represents up to ~${( 1/ this.dt / 4).toFixed(0)} Hz`);
 
         this.dimx = resx;
         this.dimy = resy;
@@ -96,7 +96,7 @@ export class FDTD_2D extends FDTD {
         // device buffer creation
         this.dev_uniforms = device.createBuffer({
             label: "dev uniforms",
-            size: 40,
+            size: 48,
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
         });
 
@@ -232,7 +232,7 @@ export class FDTD_2D extends FDTD {
 
     override write_uniforms(): void {
 
-        const uniforms = new ArrayBuffer(40); // 10 elememts 4 bytes each
+        const uniforms = new ArrayBuffer(48); // 10 elememts 4 bytes each
         const uniforms_intcast = new Int32Array(uniforms);
         const uniforms_floatcast = new Float32Array(uniforms);
         const uniforms_uintcast = new Uint32Array(uniforms);
@@ -241,12 +241,14 @@ export class FDTD_2D extends FDTD {
         uniforms_intcast[1] = Math.min(Math.max(this.micpos[1], 0), this.dimy - 1);
         uniforms_intcast[2] = this.dimx;
         uniforms_intcast[3] = this.dimy;
-        uniforms_floatcast[4] = 1.0 / (FDTD.rho * this.dx);
-        uniforms_floatcast[5] = FDTD.rho * FDTD.c ** 2 / this.dx;
-        uniforms_uintcast[6] = this.numiters;
-        uniforms_uintcast[7] = this.numsources;
-        uniforms_uintcast[8] = this.sourceWidth;
-        uniforms_uintcast[9] = this.sourceHeight;
+        uniforms_uintcast[4] = this.sourceWidth;
+        uniforms_uintcast[5] = this.sourceHeight;
+        uniforms_floatcast[6] = 1.0 / (FDTD.rho * this.dx);
+        uniforms_floatcast[7] = FDTD.rho * FDTD.c ** 2 / this.dx;
+        uniforms_uintcast[8] = this.numiters;
+        uniforms_uintcast[9] = this.numsources;
+        uniforms_uintcast[10] = this.dx;
+
 
         device.queue.writeBuffer(this.dev_uniforms, 0, uniforms);
     }

@@ -2,11 +2,12 @@ struct Uniforms {
     // populate uniform data here
     micpos: vec2<i32>,
     dims: vec2<i32>,
+    sourceDims: vec2<u32>,
     kv: f32,
     kp: f32,
     numiters: u32,
     numsources: u32,
-    sourceDims: vec2<u32>
+    dx: f32, // grid spacing, meters
 };
 
 struct Source {
@@ -14,7 +15,6 @@ struct Source {
     pressure: f32,
     time: i32,
 };
-
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var<storage, read_write> sources: array<Source>;
@@ -24,6 +24,14 @@ struct Source {
 @group(0) @binding(5) var<storage, read_write> recording: array<f32>;
 @group(0) @binding(6) var<storage, read_write> stepcounter: vec4<u32>;
 @group(0) @binding(7) var<storage, read_write> pml: array<f32>;
+
+const PI: f32 = 3.14159265;
+
+// PARAMETERS FOR AN N SHAPED PROFILE FOR THUNDER
+const SHOCK_CELLS: f32 = 5.0; // shock front is smoothed over this many cells (limits ringing)
+
+const END_CAPS: bool = false; // false = no end caps to the cylindrical source
+const USE_GAUSSIAN: bool = true;
 
 // get pml things
 fn a_vx(x: i32) -> f32 { return pml[x]; }
@@ -43,73 +51,161 @@ fn get_2d_idx(x:i32, y:i32)->u32
 fn get_face_vb(idx1: u32, idx2: u32) -> f32 {
     let solid1 = solids[idx1];
     let solid2 = solids[idx2];
-    if (solid1.x > 0.5 && solid2.x < 0.5) 
-    { return solid1.y * pressures[idx2].z; }  // ground on the + side
-    if (solid2.x > 0.5 && solid1.x < 0.5) 
-    { return -solid2.y * pressures[idx1].z; }  // ground on the - side
+
+    if (solid1.x > 0.5 && solid2.x < 0.5) { return solid1.y * pressures[idx2].z; } // ground on the + side
+
+    if (solid2.x > 0.5 && solid1.x < 0.5) { return -solid2.y * pressures[idx1].z; } // ground on the - side
+
     return 0.0; // air-air or solid-solid medium
 }
 
+// this yields a unit n shaped wave, where x is the distance behind the shock / wave length (0 - shock (right side), 1 - tail (left side))
+// when x >= 1, the function = 0
+fn nwave_shape(x: f32) -> f32 {
+    // params to vary up shape
+    const t_trough = 0.44;  // cutoff fraction when it becomes a trough vs the shape of the shock (0 - all trough, 1 - all spike)
+    const neg_ratio = 0.55;  // |trough| / peak overpressure - how much of a dip we want our trough to have (0 - no dip, 1 - lots)
+
+    if (x < 0.0 || x > 1.0) { return 0.0; }
+    if (x < t_trough) { return 1.0 - (1.0 + neg_ratio) * x / t_trough; }
+    let u = (x - t_trough) / (1.0 - t_trough);
+    return -neg_ratio * 0.5 * (1.0 + cos(PI * u));
+}
+
+// Result of querying a point against a source segment.
+struct SegQuery {
+    rho: f32, // normalized distance to the segment (1.0 on the shock front)
+    n: vec2<f32>, // outward unit normal (direction of propagation) in cell space
+    t: f32, // 0 to 1 position of the closest point along the segment
+};
+
+// helper that gets the distance from point p to our cylindrical segment
+// With END_CAPS the front is a capsule (round caps). Without it, points whose projection falls
+// outside the segment (t < 0 or t >= 1) are pushed far away (rho = 1e6), so they get no wave and
+// only the band perpendicular to the segment is filled.
+fn seg_query(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, h: vec2<f32>) -> SegQuery {
+    let qa = a / h;
+    let qb = b / h;
+    let qp = p / h;
+    let ab = qb - qa;
+    let len2 = dot(ab, ab);
+    var t_raw = 0.0;
+    if (len2 > 1e-12) { t_raw = dot(qp - qa, ab) / len2; }
+    let t = clamp(t_raw, 0.0, 1.0);
+    let d = qp - (qa + ab * t);
+    var rho = length(d);
+    if (!END_CAPS && (t_raw < 0.0 || t_raw >= 1.0)) { rho = 1.0e6; }   // half-open: no double count at shared vertices
+    var n = vec2<f32>(0.70710678, 0.70710678);
+    if (rho > 1e-6 && rho < 1.0e5) {
+        let gr = (d / length(d)) / h;  // gradient of rho in cell space
+        n = gr / length(gr);
+    }
+    return SegQuery(rho, n, t);
+}
+
+// unit n shape wave as a function of the normalized distance rho from the segment.
+// x_front = (shock radius) / R0.
+fn nwave_profile(rho: f32, hx: f32, x_front: f32) -> f32 {
+    let behind = 1.0 - rho;
+    const nwav_len = 2.6; // ranges from 1.5 - 4.6 meters according to lightning: physics and effects chapter 11.3 (v)
+    let x = behind * x_front / nwav_len;
+    if (x > 1.0) { return 0.0; }
+    let front = clamp(behind * hx / SHOCK_CELLS + 0.5, 0.0, 1.0); // smooth the shock edge
+    return front * nwave_shape(max(x, 0.0));
+}
+
 // check to see that elements are sorted but no biggie if not, we may want to make an atomic counter in the gpu side at some point bc it currently checks the whole sound buffer
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn inject_sound_in_grid(@builtin(global_invocation_id) g: vec3<u32>)
 {
-    // Injects each source as a 2D gaussian kernel centered on source.pos.
-    // sourceDims = kernel footprint in cells (x, y). Footprint is (2*(dim/2) + 1) cells wide so it is
-    // always centered on a cell; a dim of 0 or 1 gives a single cell (original point-source behavior).
-    // The kernel is truncated at +-3 sigma and normalized so the total injected pressure == source.pressure
-    // (cells outside the grid are excluded from the normalization, so nothing is lost at the edges).
+    // each thread handles a single segment from source[i] to source[i+1]
 
-    let i = u32(g.x);
-
-    // see if we are in the range
+    let i = g.x;
     if (i >= uniforms.numsources) {return;}
-    let source = sources[i];
+    if (uniforms.numsources > 1u && i + 1u >= uniforms.numsources) {return;} // no segment for the last vertex
+
+    let s0 = sources[i];
+    var s1 = s0;
+    if (i + 1u < uniforms.numsources) { s1 = sources[i + 1u]; }
 
     // check the time, if the time is not rn, then return.
-    if (u32(source.time) != stepcounter[0]) {return;}
+    if (u32(s0.time) != stepcounter[0]) {return;}
 
-    // check to see if the source center is within bounds
-    if (source.pos.x < 0 || source.pos.x >= uniforms.dims.x || source.pos.y < 0 || source.pos.y >= uniforms.dims.y) {return;}
+    if (USE_GAUSSIAN) {
 
-    let hx = i32(uniforms.sourceDims.x / 2u);
-    let hy = i32(uniforms.sourceDims.y / 2u);
-    let sx = max(f32(hx), 1.0) / 3.0;   // sigma in cells
-    let sy = max(f32(hy), 1.0) / 3.0;
-    let inv2sx2 = 1.0 / (2.0 * sx * sx);
-    let inv2sy2 = 1.0 / (2.0 * sy * sy);
+        let widthcells = i32(uniforms.sourceDims.x / 2u);
+        let heightcells = i32(uniforms.sourceDims.y / 2u);
+        let sigma = vec2<f32>(max(f32(widthcells), 1.0), max(f32(heightcells), 1.0)) / 3.0;   // sigma in cells
+        let s0vec2 = vec2<f32>(s0.pos);
+        let s1vec2 = vec2<f32>(s1.pos);
 
-    // pass 1: sum of the in-bounds weights for normalization
-    var wsum = 0.0;
-    for (var dy = -hy; dy <= hy; dy++) {
-        let y = source.pos.y + dy;
-        if (y < 0 || y >= uniforms.dims.y) { continue; }
-        for (var dx = -hx; dx <= hx; dx++) {
-            let x = source.pos.x + dx;
-            if (x < 0 || x >= uniforms.dims.x) { continue; }
-            wsum += exp(-(f32(dx * dx) * inv2sx2 + f32(dy * dy) * inv2sy2));
+        // bounding box of the segment grown by the footprint, clipped to the grid
+        let xmin = max(min(s0.pos.x, s1.pos.x) - widthcells, 0);
+        let xmax = min(max(s0.pos.x, s1.pos.x) + widthcells, uniforms.dims.x - 1);
+        let ymin = max(min(s0.pos.y, s1.pos.y) - heightcells, 0);
+        let ymax = min(max(s0.pos.y, s1.pos.y) + heightcells, uniforms.dims.y - 1);
+
+        // pass 1: sum of the in-bounds weights for normalization
+        var wsum = 0.0;
+        for (var y = ymin; y <= ymax; y++) {
+            for (var x = xmin; x <= xmax; x++) {
+                let q = seg_query(vec2<f32>(f32(x), f32(y)), s0vec2, s1vec2, sigma);
+                if (q.rho <= 3.0) { wsum += exp(-0.5 * q.rho * q.rho); }
+            }
+        }
+        if (wsum <= 0.0) { return; }
+
+        // pass 2: add the weighted pressure to each cell
+        for (var y = ymin; y <= ymax; y++) {
+            for (var x = xmin; x <= xmax; x++) {
+                let q = seg_query(vec2<f32>(f32(x), f32(y)), s0vec2, s1vec2, sigma);
+                if (q.rho > 3.0) { continue; }
+
+                let w = exp(-0.5 * q.rho * q.rho) / wsum;
+                let cellp = mix(s0.pressure, s1.pressure, q.t) * w;
+
+                let p_idx = get_2d_idx(x, y);
+                var pressure = pressures[p_idx];
+                pressure.x += cellp * 0.5; // divide pressure up into 2 per axis
+                pressure.y += cellp * 0.5;
+                pressure.z += cellp;       // total pressure
+                pressures[p_idx] = pressure;
+            }
+        }
+    }
+    else 
+    {
+        let a = vec2<f32>(s0.pos);
+        let b = vec2<f32>(s1.pos);
+        let h = vec2<f32>(max(f32(uniforms.sourceDims.x), 1.0), max(f32(uniforms.sourceDims.y), 1.0));
+
+        const r0 = 1.8; // physical relaxation radius R0, this is 0.56 - 1.8 meters according to Few's theory
+        let x_front = h.x * uniforms.dx / r0; // this is the shock radius
+
+        // bbox of segment grown by the shock radius (+ smoothing margin), clipped to the grid
+        let ex = i32(ceil(h.x + SHOCK_CELLS));
+        let ey = i32(ceil(h.y + SHOCK_CELLS));
+        let xmin = max(min(s0.pos.x, s1.pos.x) - ex, 0);
+        let xmax = min(max(s0.pos.x, s1.pos.x) + ex, uniforms.dims.x - 1);
+        let ymin = max(min(s0.pos.y, s1.pos.y) - ey, 0);
+        let ymax = min(max(s0.pos.y, s1.pos.y) + ey, uniforms.dims.y - 1);
+
+        for (var y = ymin; y <= ymax; y++) {
+            for (var x = xmin; x <= xmax; x++) {
+                let c = vec2<f32>(f32(x), f32(y));
+                let p_idx = get_2d_idx(x, y);
+
+                // pressure at the cell centre
+                let qc = seg_query(c, a, b, h);
+                let cellp = mix(s0.pressure, s1.pressure, qc.t) * nwave_profile(qc.rho, h.x, x_front);
+
+                var pressure = pressures[p_idx];
+                pressure.z += cellp; // total pressure
+                pressures[p_idx] = pressure;
+            }
         }
     }
 
-    // pass 2: add the weighted pressure to each cell
-    for (var dy = -hy; dy <= hy; dy++) {
-        let y = source.pos.y + dy;
-        if (y < 0 || y >= uniforms.dims.y) { continue; }
-        for (var dx = -hx; dx <= hx; dx++) {
-            let x = source.pos.x + dx;
-            if (x < 0 || x >= uniforms.dims.x) { continue; }
-
-            let w = exp(-(f32(dx * dx) * inv2sx2 + f32(dy * dy) * inv2sy2)) / wsum;
-            let cellp = source.pressure * w;
-
-            let p_idx = get_2d_idx(x, y);
-            var pressure = pressures[p_idx];
-            pressure.x += cellp * 0.5; // divide pressure up into 2 per axis
-            pressure.y += cellp * 0.5;
-            pressure.z += cellp;       // total pressure
-            pressures[p_idx] = pressure;
-        }
-    }
 }
 
 @compute @workgroup_size(32, 32)

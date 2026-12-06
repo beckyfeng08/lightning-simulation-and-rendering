@@ -47,8 +47,7 @@ const renderModes = {
     all: 'all',
     Editing: 'editing',
     'Lightning Only': 'lightning-only',
-    sound: 'sound',
-    sound2: 'sound2',
+    Sound: 'Sound Only',
 };
 
 function setRenderer(mode: string) {
@@ -63,10 +62,10 @@ function setRenderer(mode: string) {
             stage.lightningPlaybackTime = 0;
             renderer = new lightningRenderer(stage);
             break;
-        case renderModes.sound:
-            renderer = new soundRenderer(stage);
-            break;
-        case renderModes.sound2:
+        // case renderModes.sound:
+        //     renderer = new soundRenderer(stage);
+        //     break;
+        case renderModes.Sound:
             renderer = new sound2Renderer(stage);
             break;
         case renderModes.all:

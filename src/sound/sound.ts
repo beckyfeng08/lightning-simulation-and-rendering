@@ -1,7 +1,4 @@
 export var audioContext: AudioContext;
-import { WaveFile } from 'wavefile';
-import { writeFile } from 'node:fs/promises';
-
 
 export async function initWebAudio() {
     audioContext = new AudioContext();
@@ -13,19 +10,21 @@ export async function resumeAudio() {
 }
 
 // TODO: tom, use this to play the actual AudioBuffer object
-export async function play(buffer: AudioBuffer)
+export async function play(buffer: AudioBuffer, gain: number = 1)
 {
     await resumeAudio();
 
     const src = audioContext.createBufferSource();
     src.buffer = buffer;
-    src.connect(audioContext.destination);
+    const g = audioContext.createGain();
+    g.gain.value = gain;
 
+    src.connect(g);
+    g.connect(audioContext.destination);
     src.start();
-
 }
 
-// float32array[] -> AudioBuffer
+// float32array[] to AudioBuffer
 export function bufferFromSamples(
     channels: Float32Array[],
     sampleRate: number = audioContext.sampleRate
@@ -64,9 +63,8 @@ console.log(url, res.headers.get('content-type'), data.byteLength, 'bytes, start
 if (magic !== 'RIFF') {
     throw new Error(`${url} is not a WAV file (got "${magic}", content-type ${res.headers.get('content-type')})`);
 }
-const decoded = await audioContext.decodeAudioData(data);
+    const decoded = await audioContext.decodeAudioData(data);
 
-    // const decoded = await audioContext.decodeAudioData(await res.arrayBuffer());
     const frames = seconds === undefined
         ? decoded.length
         : Math.min(decoded.length, Math.floor(seconds * decoded.sampleRate));
@@ -90,10 +88,10 @@ export class AudioHandler {
     // alpha = 1 - exp(-2*pi*fc*dt) matches the analog RC cutoff at fc
     private lowpass(data: Float32Array, cutoffHz: number, stages: number = 1): Float32Array {
         const alpha = 1 - Math.exp(-2 * Math.PI * cutoffHz * this.dt);
-        let out = Float32Array.from(data);   // copy, don't touch og
+        let out = Float32Array.from(data);// copy, don't touch og
 
         for (let s = 0; s < stages; s++) {
-            let y = out[0];                  // start at first sample to avoid a startup transient
+            let y = out[0];// start at first sample to avoid a startup transient
             for (let i = 0; i < out.length; i++) {
                 y += alpha * (out[i] - y);
                 out[i] = y;
@@ -104,7 +102,7 @@ export class AudioHandler {
 
     // resample to a fixed rate so pitch doesn't depend on dt
     private resample(data: Float32Array, fsOut: number): Float32Array {
-        const ratio = 1 / this.dt / fsOut;       // sim samples per output sample
+        const ratio = 1 / this.dt / fsOut; // sim samples per output sample
         const n = data.length;
         const outLen = Math.floor(n / ratio);
         const out = new Float32Array(outLen);
@@ -131,7 +129,7 @@ export class AudioHandler {
         return out;
     }
 
-        // sim-rate samples -> lowpassed, resampled, optionally normalized samples at fsOut
+    // raw data goes through lowpass filter, is resampled, and normalized
     public process(data: Float32Array, fsOut: number, lowpassHz?: number, normalize = true): Float32Array {
         let src = data;
         if (lowpassHz !== undefined) {
@@ -146,16 +144,10 @@ export class AudioHandler {
         }
         return out;
     }
-
-    // exports to a wav file and downloads
-    public save_recording(data: Float32Array,
-        name: string = "recording",
-        normalize: boolean = true,
-        fsOut: number = 44100,
-        lowpassHz?: number
-    ): void {
-        const data_resampled = this.process(data, fsOut, lowpassHz, normalize);
-        const n = data_resampled.length;
+    
+    // to wav
+    public save_samples(samples: Float32Array, name: string, fs: number, gain: number = 1): void {
+        const n = samples.length;
 
         const dataBytes = n * 2;
         const buf = new ArrayBuffer(44 + dataBytes);
@@ -168,14 +160,14 @@ export class AudioHandler {
         str(12, "fmt "); v.setUint32(16, 16, true);
         v.setUint16(20, 1, true);
         v.setUint16(22, 1, true);
-        v.setUint32(24, fsOut, true);
-        v.setUint32(28, fsOut * 2, true);
+        v.setUint32(24, fs, true);
+        v.setUint32(28, fs * 2, true);
         v.setUint16(32, 2, true);
         v.setUint16(34, 16, true);
         str(36, "data"); v.setUint32(40, dataBytes, true);
 
         for (let i = 0; i < n; i++) {
-            const s = Math.max(-1, Math.min(1, data_resampled[i]));
+            const s = Math.max(-1, Math.min(1, samples[i] * gain));
             v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
         }
 
@@ -188,5 +180,45 @@ export class AudioHandler {
         a.remove();
         URL.revokeObjectURL(url);
     }
+
+    public save_recording(data: Float32Array,
+        name: string = "recording",
+        normalize: boolean = true,
+        fsOut: number = 44100,
+        lowpassHz?: number
+    ): void {
+        this.save_samples(this.process(data, fsOut, lowpassHz, normalize), name, fsOut);
+    }
+
+    public normalize(data: Float32Array): { samples: Float32Array, peak: number } {
+        let peak = 0;
+        for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+        const out = Float32Array.from(data);
+        if (peak > 0) for (let i = 0; i < out.length; i++) out[i] /= peak;
+        return { samples: out, peak };
+    }
+
+    // upsampling the dara so that low sampling frequencies can be played out (browser takes 3kHz as smallest sampling freq)
+    public upsample(data: Float32Array, fsIn: number, fsOut: number, halfTaps: number = 16): Float32Array {
+        const n = data.length;
+        const outLen = Math.floor(n * fsOut / fsIn);
+        const out = new Float32Array(outLen);
+        const step = fsIn / fsOut; // input samples per output sample
+        for (let j = 0; j < outLen; j++) {
+            const pos = j * step;
+            const i0 = Math.floor(pos);
+            let acc = 0;
+            for (let k = i0 - halfTaps + 1; k <= i0 + halfTaps; k++) {
+                if (k < 0 || k >= n) continue;
+                const d = pos - k;
+                const sinc = d === 0 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d);
+                const w = 0.5 * (1 + Math.cos(Math.PI * d / halfTaps)); // Hann window
+                acc += data[k] * sinc * w;
+            }
+            out[j] = acc;
+        }
+        return out;
+    }
+
 
 }

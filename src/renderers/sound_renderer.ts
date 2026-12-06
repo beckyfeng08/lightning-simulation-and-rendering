@@ -7,6 +7,7 @@ import {FDTD} from '../sound/fdtd';
 import { vec3 } from 'wgpu-matrix';
 import { FDTD_3D } from '../sound/fdtd_3d';
 
+// debug tool, to test individual FDTD_2D and FDTD_3D 
 
 export class soundRenderer extends renderer.Renderer {
     sceneUniformsBindGroupLayout: GPUBindGroupLayout;

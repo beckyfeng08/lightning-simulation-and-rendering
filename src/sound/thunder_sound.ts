@@ -50,7 +50,7 @@ export class ThunderSound {
             worldPositions[destination+2] = gpuPoints[source+2] * unitsToMeters;
         }
 
-        const pressures = new Float32Array(pointCount).fill(-6000);
+        const pressures = new Float32Array(pointCount).fill(-600); // in pascals
         const thunder = new ThunderSound(worldPositions, pressures);
 
         return thunder;
