@@ -1,4 +1,4 @@
-# Lightning Simulation and Rendering
+# WebGPU Lightning + Thunder Simulation and Rendering
 #### Dec 2026
 
 TODO: link to simulation
@@ -12,6 +12,7 @@ TODO: put a gif or video the application
 
 ### Tested on
 - Google Chrome Version 155.0.8059.80 (Official Build) (arm64) on Apple M4 Max
+
 ## Contents
 1. [Overview](#1-overview)
 2. [How to Build and Run](#2-how-to-build-and-run)
@@ -74,11 +75,114 @@ Copy and paste the local host link onto Google Chrome or a WebGPU compatible bro
 
 ### 3.3 Sound
 
+Our sound simulation is physically inspired, using a 2D finite difference time domain method to update pressure and velocities within the air, and also referencing real thunder acoustic pressure profiles. We use a WebGPU compute shader to simulate sound.
+
 #### FDTD
+---
+Relevant code: 
+- src/shaders/sound/fdtd_2d.cs.wgsl
+- src/sound/fdtd_2d.ts
+- src/shaders/sound/fdtd_3d.cs.wgsl
+- src/sound/fdtd_3d.ts
+- src/sound/fdtd.ts
+
+We used the finite difference time domain (FDTD) method in order to simulate sound, inspired by the 2024 SIGGRAPH paper Waveblender by Xue et al. 2024. However, instead of a 3D FDTD grid that the original paper uses, we decided to use an 2D grid to be able to simulate over large distances that thunder sound requires. Deprecated 3D FDTD code is also included in the codebase for reference. The update equations that we use are the same as the paper's:
+
+$$
+p^{n+1} = p^{n} - \rho_0 c_0^2 \,\tilde{\nabla}\cdot \mathbf{v}^{n+1/2}\,\Delta t
+$$
+
+$$
+\mathbf{v}^{n+1/2} = (1-\beta)\left(\mathbf{v}^{n-1/2} - \frac{\tilde{\nabla} p^{n}}{\rho_0}\,\Delta t\right) + \beta\,\mathbf{v}_b^{n+1/2}
+$$
+
+We update the pressures $p$ and velocities $v$ at each time step. The pressures are defined at the center of each grid cell whereas the velocities are defined at the cell faces (thus, the 1/2 index).
+- $\rho_0$ acoustic medium density (1.204 kg/m^3 for air)
+- $c_0$ speed of sound (343.2 m/s for air)
+-  $\Delta t$ timestep (seconds)
+- $\tilde{\nabla} $ discrete gradient operator
+- $\beta$ - "blending factor" , 0 for air, 1 for solid
+
+We defer the reader to the paper (linked below in references) for further details regarding FDTD and sound simulation semantics.
+
+
+Here are the values we use as input to our grid, as well as other relevant features:
+- cell width (dx)
+  - set to 0.15 meters, yields good results between 0.1 to 0.3 meters. Caveat is trading off resolution for time it takes to simulate everything (smaller/better resolution => longer to simulate + better quality in output sound, larger/worse res => shorter to simulate + worse quality in output sound)
+- simulation timestep (dt)
+  - dt is determined by the Courant-Friedrichs-Lewy (CFL) condition to ensure stability in our simulation, where
+    $$
+    c\,\Delta t \le \frac{\Delta x}{\sqrt{\eta}}
+    $$ 
+    $c$: speed of sound= 343.2 m/s, $\Delta t$: dt,  $\Delta x$: dx, $\eta$: number of dimensions (2 for 2D, 3 for 3D)
+  - for our simulation, dt =  3.091* 10^-4 seconds for dx = 0.15 meters
+- Number of iterations
+  - typically we set this value to 20,000 iterations ~= 6 seconds of simulation
+- Perfectly matched layer (PML)
+  - Similar to Xue et al. 2024, we use a PML with padding of 8 to prevent the sound from reflecting off the boundaries. We do not set any solid data or inject pressure into the padding 
+
+To provide a sense of scale, the lightning bolts in our simulation are typically around 500 meters - 1km long. Given an average camera distance from the center of the bolt to also be around 500 meters - 1km, the dimensions in terms of grid cells are ~3000 by 3000 to 6000 by 6000 ~= 36,000,000 cells.
+
+#### FDTD Compute pipeline
+---
+Relevant code: 
+- src/shaders/sound/fdtd_2d.cs.wgsl
+- src/sound/fdtd_2d.ts
+
+The FDTD simulation is executed by a compute shader. The compute pipeline is:
+for t in [0, number of total iterations]
+1. inject sound sound sources at time/index t (if there are any to inject)
+2. update velocities across the grid
+3. update pressures across the grid
+4. at microphone position p, record the audio into a buffer at index t (read the pressure at position p)
+
+After the loop finishes, copy back the recording back to the CPU for postprocessing and playback. 
+
+The compute pipeline execution specifically is in the start_simulation function in fdtd_2d.ts, and the entirety of fdtd_2d.cs.wgsl (WGSL compute shader)
+
+#### Pipeline to put Thunder onto FDTD Grid
+---
+Relevant code:
+- src/sound/thunder_sound_solver_2d.ts
+- src/sound/thunder_sound.ts
+- src/sound/units.ts
+
+After the main lightning bolt is generated, we take a set of sampled points along the length of the bolt in world space, and buffer them to create a ThunderSound object (inside thunder_sound.ts). The ThunderSound object holds the world positions, pressures, and times at which the pressures get injected into the FDTD grid. The times are all set to 0 for each point, since the FDTD grid is instantiated at the creation of each lightning bolt.
+
+The ThunderSoundSolver2D object inside thunder_sound_solver_2d.ts acts as a wrapper for the FDTD solver. It takes as input the camera position and the ThunderSound object, then creates a 2D plane that slices along the two. It is oriented such that it is perpendicular to the xz plane (the y axis goes along the 2D plane). A FDTD grid is dynamically from the 2D plane making sure that the camera, entire lightning bolt, ground, and the PML padding is encapsualted in the grid. The camera position in grid space acts as the microphone position in the FDTD grid. The solid data is also written to the grid (to account for reflections/absorption from the ground) by taking the cross section of the solid that intersects the 2D plane (set_solid function). The lightning is also projected to the 2D cross section by using a world to grid projection matrix that is created after determining the dimensions, orientation, and placement of the 2D plane.
+
+
 
 #### Thunder Pressure Profile
+---
+Relevant code:
+- src/shaders/sound/fdtd_2d.cs.wgsl
+
+When buffering the ThunderSound data into the GPU, we are only given a set of points sampled along the bolt. Thus, on the GPU, we inject the pressures along the segment defined by point i and point i + 1 ( think of it as a line with some thickness from one point to another, or a cylinder from one end point to another in 3D), given a pressure profile defined radially from the cylinder/line.
+
+There are two pressure profiles implemented. One is an N shaped profile for the acoustic pressure described in the Lightning: Physics and Effects textbook, and the other that uses a Gaussian kernel for procedural testing purposes, shown below:
+
+![gaussian](/images/README/gaussianprofile.png)
+The white refers to the pressures injected along the bolt, visualized at timestep 1. The red dot is our microphone/camera
+
+![gaussian](/images/README/physicalprofile.png)
+The pressure appear like this for the N shaped profile.
+
+Here's what the two sound like in comparison:
+
+| Gaussian | N-shaped |
+| --- | --- |
+| <audio controls>
+  <source src="/images/README/gaussian.wav" type="audio/wav">
+  Your browser does not support the audio element.
+</audio> |  <audio controls> <source src="/images/README/physical.wav" type="audio/wav">
+  Your browser does not support the audio element.
+</audio>  |
+
+
 
 #### Post-processing
+---
 
 ## 4. Performance details
 
