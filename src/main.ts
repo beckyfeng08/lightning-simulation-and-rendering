@@ -47,8 +47,7 @@ const renderModes = {
     all: 'all',
     Editing: 'editing',
     'Lightning Only': 'lightning-only',
-    sound: 'sound',
-    sound2: 'sound2',
+    Sound: 'Sound Only',
 };
 
 function setRenderer(mode: string) {
@@ -64,10 +63,10 @@ function setRenderer(mode: string) {
             stage.lightningPlaybackTime = 0;
             renderer = new lightningRenderer(stage);
             break;
-        case renderModes.sound:
-            renderer = new soundRenderer(stage);
-            break;
-        case renderModes.sound2:
+        // case renderModes.sound:
+        //     renderer = new soundRenderer(stage);
+        //     break;
+        case renderModes.Sound:
             renderer = new sound2Renderer(stage);
             break;
         case renderModes.all:
@@ -105,43 +104,41 @@ function showEditor() {
 }
 
 async function startAnimation(withSound: boolean) {
-    if (withSound) {
-        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
-    }
     errorMessage.textContent = '';
-    loadingStatus.textContent = 'Preparing terrain…';
-    let strikeCount = 0;
+    editor.hidden = true;
+    selectorPane.hidden = true;
+    renderer?.stop();
+    renderer = undefined;
 
     if (withSound) {
+        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+        let strikeCount = 0;
         for (const bolt of stage.lightningBolts) {
             if (!bolt.segments || bolt.segments[0] === bolt) {
                 strikeCount++;
             }
         }
-    }
-    loadingProgress.max = 1 + stage.lightningBolts.length + strikeCount;
-    loadingProgress.value = 0;
-    editor.hidden = true;
-    selectorPane.hidden = true;
-    loading.hidden = false;
-    loading.focus();
-    renderer?.stop();
-    renderer = undefined;
+        loadingStatus.textContent = 'Preparing terrain…';
+        loadingProgress.max = 1 + stage.lightningBolts.length + strikeCount;
+        loadingProgress.value = 0;
+        loading.hidden = false;
+        loading.focus();
 
-    // Give the loading screen a paint before preparing the scene.
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        // Give the loading screen a paint before preparing the scene.
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    }
     try {
         for (const bolt of stage.lightningBolts) {
             bolt.regenerate(bolt.params);
         }
         const mode = withSound ? 'animation' : 'animation-silent';
-        const animation = new cloudRenderer(stage, mode, cloudSettings, (completed, status) => {
+        const animation = new cloudRenderer(stage, mode, cloudSettings, withSound ? (completed, status) => {
             loadingProgress.value = completed;
             loadingStatus.textContent = status;
-        });
+        } : undefined);
         renderer = animation;
         await animation.ready;
-        loadingProgress.value = loadingProgress.max;
+        if (withSound) loadingProgress.value = loadingProgress.max;
         animation.replay();
         playback.hidden = false;
         loading.hidden = true;
