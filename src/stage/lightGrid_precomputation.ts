@@ -37,7 +37,7 @@ export class LightGrid_Precomputation {
 
         this.lightGridTextureStorageBuffer = device.createBuffer({
             label: "lightGrid texture",
-            size: 16 + this.lightGridTextureArray.byteLength + this.lightGridTextureArray.byteLength*15, 
+            size: 16 + this.lightGridTextureArray.byteLength + this.lightGridTextureArray.byteLength*20, 
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
         });
         this.updateLightGridTextureSetUniformNumElements();
