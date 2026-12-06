@@ -4,6 +4,7 @@ import type { SharedLightningBuffers } from '../lightning/lightning_generation';
 import * as shaders from '../shaders/shaders';
 import { Camera } from "./camera";
 import { Cloud_Precomputation } from './cloud_precomputation';
+import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime} from '../utils/util'
 
 export class LightGrid_Precomputation {
     private camera: Camera;
@@ -12,6 +13,10 @@ export class LightGrid_Precomputation {
     static readonly textureRowSize = 280;
     static readonly textureRowSizeY = 100; // y row length
     static readonly totalTextureElements = LightGrid_Precomputation.textureRowSize*LightGrid_Precomputation.textureRowSizeY*LightGrid_Precomputation.textureRowSize;
+
+    params = {  
+                lightComputeTime: 0.0, lightComputeAvg: 0.0, lightComputeNumPasses: 0,
+            };
 
     lightGridTextureArray = new Float32Array(LightGrid_Precomputation.totalTextureElements);
     lightGridTextureStorageBuffer: GPUBuffer;
@@ -32,7 +37,7 @@ export class LightGrid_Precomputation {
 
         this.lightGridTextureStorageBuffer = device.createBuffer({
             label: "lightGrid texture",
-            size: 16 + this.lightGridTextureArray.byteLength + this.lightGridTextureArray.byteLength*15, 
+            size: 16 + this.lightGridTextureArray.byteLength + this.lightGridTextureArray.byteLength*20, 
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
         });
         this.updateLightGridTextureSetUniformNumElements();
@@ -232,11 +237,21 @@ export class LightGrid_Precomputation {
             ]
         });
 
+        const querySetLightCompute = makeQuerySet(device);
+        const resolveBufferLightCompute = makeResolveBuffer(device);
+        const resultBufferLightCompute = makeResultBuffer(device);
+
         device.queue.writeBuffer(this.timeUniformBuffer, 0, new Float32Array([time]));
 
         const encoder = device.createCommandEncoder();
 
-        const computePass = encoder.beginComputePass();
+        const computePass = encoder.beginComputePass(
+            {timestampWrites: {
+                querySet: querySetLightCompute,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
+            }}
+        );
         computePass.setPipeline(this.createLightGridTextureComputePipeline);
 
         computePass.setBindGroup(0, this.createLightGridTextureComputeBindGroup);
@@ -245,7 +260,14 @@ export class LightGrid_Precomputation {
         computePass.dispatchWorkgroups(workgroupCount);
 
         computePass.end();
-
+        resolveTiming(encoder, querySetLightCompute, resolveBufferLightCompute, resultBufferLightCompute);
         device.queue.submit([encoder.finish()]);
+        getTimeResult(resultBufferLightCompute).then(gpuTime => {
+            this.params.lightComputeTime = convertNanoSecondsToMilliseconds(gpuTime.valueOf());
+            if(gpuTime.valueOf() > 0) {
+                this.params.lightComputeAvg = getAverageTime(this.params.lightComputeAvg, this.params.lightComputeNumPasses, gpuTime.valueOf());
+                this.params.lightComputeNumPasses = this.params.lightComputeNumPasses + 1;
+            }
+        })
     }
 }

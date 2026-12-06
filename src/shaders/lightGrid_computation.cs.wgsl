@@ -25,6 +25,11 @@ struct LightTextureSet {
     lightningTexture13: array<f32, 280*280*100>,
     lightningTexture14: array<f32, 280*280*100>,
     lightningTexture15: array<f32, 280*280*100>,
+    lightningTexture16: array<f32, 280*280*100>,
+    lightningTexture17: array<f32, 280*280*100>,
+    lightningTexture18: array<f32, 280*280*100>,
+    lightningTexture19: array<f32, 280*280*100>,
+    lightningTexture20: array<f32, 280*280*100>,
 }
 
 struct LightningBoltPoints {
@@ -170,7 +175,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     for(var j = 0; j < 17; j++) {
       let shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
       if (shadowRayCloudSample > 0.0) {
-        txss += dx *lg;
+        txss += dx *lg*shadowRayCloudSample;
       }
       currMarchPos_ShadowRay += shadowRayDir*inside_cloud_stepFactor;
     }
@@ -232,7 +237,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
         for(var j = 0; j < 10; j++) {
           var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
           if (shadowRayCloudSample > 0.0) {
-            txss += dx *lg;
+            txss += dx *lg*shadowRayCloudSample;
           }
           currMarchPos_ShadowRay += shadowRayDir*inside_cloud_stepFactor;
         }
@@ -289,11 +294,26 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
         else if(lightningGridIndex == 12) {
           lightGridTextureSet.lightningTexture13[cloudTexElementIdx] = txss;
         }
-        else if(lightningGridIndex == 14) {
+        else if(lightningGridIndex == 13) {
           lightGridTextureSet.lightningTexture14[cloudTexElementIdx] = txss;
         }
-        else {
+        else if(lightningGridIndex == 14) {
           lightGridTextureSet.lightningTexture15[cloudTexElementIdx] = txss;
+        }
+        else if(lightningGridIndex == 15) {
+          lightGridTextureSet.lightningTexture16[cloudTexElementIdx] = txss;
+        }
+        else if(lightningGridIndex == 16) {
+          lightGridTextureSet.lightningTexture17[cloudTexElementIdx] = txss;
+        }
+        else if(lightningGridIndex == 17) {
+          lightGridTextureSet.lightningTexture18[cloudTexElementIdx] = txss;
+        }
+        else if(lightningGridIndex == 18) {
+          lightGridTextureSet.lightningTexture19[cloudTexElementIdx] = txss;
+        }
+        else if(lightningGridIndex == 19) {
+          lightGridTextureSet.lightningTexture20[cloudTexElementIdx] = txss;
         }
       }
     }

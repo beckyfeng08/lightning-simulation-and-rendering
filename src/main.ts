@@ -1,7 +1,6 @@
 import './style.css'
-import { Pane } from 'tweakpane';
 import { initWebGPU, Renderer, createPane, device } from './renderer';
-import { initWebAudio } from './sound/sound';
+import { initWebAudio, resumeAudio } from './sound/sound';
 import { allRenderer } from './renderers/alltogether_renderer'; // TODO: add more renderers as we see git
 import { cloudRenderer } from './renderers/cloud_renderer'; 
 import { lightningRenderer } from './renderers/lightning_renderer';
@@ -42,33 +41,23 @@ thirdBolt.reveal.appearAt = 2;
 thirdBolt.regenerate(thirdBolt.params);
 
 var renderer: Renderer | undefined;
-const cloudSettings = { cloudDensity: 0.7, bloomStrength: 2 };
+const cloudSettings = { cloudDensity: 0.7, cloudSeed: 0, bloomStrength: 2 };
 
 const renderModes = {
     all: 'all',
-    Animation: 'animation',
     Editing: 'editing',
     'Lightning Only': 'lightning-only',
     sound: 'sound',
     sound2: 'sound2',
 };
 
-function setRenderer(mode: string, startPlayback = false) {
+function setRenderer(mode: string) {
     renderer?.stop();
+    animate.hidden = mode !== renderModes.Editing;
 
     switch (mode) {
-        // temporary for now. 2nd param is there because the editing and animation buttons are in cloud_renderers ui. will take that out today
         case renderModes.Editing:
-            renderer = new cloudRenderer(stage, () => {
-                stage.lightningPlaybackTime = 0;
-                setRenderer(renderModes.Animation, true);
-            }, { mode: 'editing' }, cloudSettings);
-            break;
-        case renderModes.Animation:
-            renderer = new cloudRenderer(stage, () => {
-                stage.lightningPlaybackTime = 0;
-                setRenderer(renderModes.Editing);
-            }, { mode: 'animation', waitForBolts: startPlayback }, cloudSettings);
+            renderer = new cloudRenderer(stage, 'editing', cloudSettings);
             break;
         case renderModes['Lightning Only']:
             stage.lightningPlaybackTime = 0;
@@ -88,25 +77,69 @@ function setRenderer(mode: string, startPlayback = false) {
     rendererModeInput.refresh();
 }
 
-// Tweakpane: easily adding tweak control for parameters.
-const PARAMS = {
-    mode: renderModes.Animation,
-    level: 0,
-    name: 'Test',
-    active: true,
-    };
-
-    const pane = new Pane({
-    title: 'Debug',
-    expanded: false,
-    });
-
-// Tweakpane: easily adding tweak control for parameters.
-
 // see alltogether_renderer for what to do to add your own ui controls
 const renderParams = {mode: renderModes.Editing};
 const selectorPane = createPane('Renderer');
 const rendererModeInput = selectorPane.addInput(renderParams, 'mode', {options: renderModes});
 rendererModeInput.on('change', (ev) => setRenderer(ev.value));
 
-setRenderer(renderParams.mode);
+const editor = document.querySelector<HTMLElement>('#editor')!;
+const loading = document.querySelector<HTMLElement>('#loading')!;
+const loadingStatus = document.querySelector<HTMLElement>('#loading-status')!;
+const loadingProgress = document.querySelector<HTMLProgressElement>('#loading-progress')!;
+const playback = document.querySelector<HTMLElement>('#playback')!;
+const animate = document.querySelector<HTMLButtonElement>('#animate')!;
+const replay = document.querySelector<HTMLButtonElement>('#replay')!;
+const back = document.querySelector<HTMLButtonElement>('#back-to-editor')!;
+const errorMessage = document.querySelector<HTMLElement>('#editor-error')!;
+
+function showEditor() {
+    loading.hidden = true;
+    playback.hidden = true;
+    editor.hidden = false;
+    selectorPane.hidden = false;
+    setRenderer(renderModes.Editing);
+    animate.focus();
+}
+
+animate.addEventListener('click', async () => {
+    void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+    errorMessage.textContent = '';
+    loadingStatus.textContent = 'Preparing terrain…';
+    loadingProgress.max = 1 + 2 * stage.lightningBolts.length;
+    loadingProgress.value = 0;
+    editor.hidden = true;
+    selectorPane.hidden = true;
+    loading.hidden = false;
+    loading.focus();
+    renderer?.stop();
+    renderer = undefined;
+
+    // Give the loading screen a paint before preparing the scene.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    try {
+        for (const bolt of stage.lightningBolts) {
+            bolt.regenerate(bolt.params);
+        }
+        const animation = new cloudRenderer(stage, 'animation', cloudSettings, (completed, status) => {
+            loadingProgress.value = completed;
+            loadingStatus.textContent = status;
+        });
+        renderer = animation;
+        await animation.ready;
+        loadingProgress.value = loadingProgress.max;
+        animation.replay();
+        playback.hidden = false;
+        loading.hidden = true;
+        replay.focus();
+    } catch (error) {
+        showEditor();
+        errorMessage.textContent = error instanceof Error ? error.message : 'Could not prepare animation.';
+    }
+});
+
+replay.addEventListener('click', () => {
+    if (renderer instanceof cloudRenderer) renderer.replay();
+});
+back.addEventListener('click', showEditor);
+showEditor();

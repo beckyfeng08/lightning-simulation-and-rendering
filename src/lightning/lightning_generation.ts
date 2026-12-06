@@ -17,7 +17,7 @@ const maxNodes = lightningLayout.primaryNodes;
 const totalNodes = maxNodes + lightningLayout.secondaryChannels * lightningLayout.secondaryNodes + lightningLayout.tertiaryChannels * lightningLayout.tertiaryNodes;
 const totalChannels = 1 + lightningLayout.secondaryChannels + lightningLayout.tertiaryChannels;
 const totalAttractors = lightningLayout.primaryAttractors + lightningLayout.secondaryChannels * lightningLayout.secondaryAttractors + lightningLayout.tertiaryChannels * lightningLayout.tertiaryAttractors;
-const resultBytes = 32;
+const resultBytes = 16;
 const stepsPerDispatch = 32;
 
 export function createSeededRandom(seed: number) {
@@ -183,7 +183,6 @@ export const defaultLightningParameters: LightningParameters = {
 
 export class LightningGeneration {
     private generatedThunderSound?: ThunderSound;
-    private thunderTiming = { appearAt: 0, duration: 0 };
 
     get thunderSound() { return this.generatedThunderSound; }
 
@@ -195,20 +194,8 @@ export class LightningGeneration {
         return [point.x, point.y, point.z];
     }
 
-    private endpointDistance() {
-        return Math.hypot(this.endPoint.x - this.startPoint.x,
-            this.endPoint.y - this.startPoint.y, this.endPoint.z - this.startPoint.z);
-    }
     reveal = { appearAt: 0 };
-    debugInfo = {
-        status: 'Waiting to generate',
-        nodeCount: 1,
-        endpointDistance: 10,
-        generationMs: 0,
-        secondaryCount: 0,
-        tertiaryCount: 0,
-        failedBranches: 0,
-    };
+    private readbackFailed = false;
     revealDepth = 0;
     readonly nodeCapacity = totalNodes;
     lightningRevealBuffer: GPUBuffer;
@@ -219,7 +206,7 @@ export class LightningGeneration {
     private generationId = 0;
     get generationVersion() { return this.generationId; }
     private needsGeneration = true;
-    private readback?: { buffer: GPUBuffer; generationId: number; startTime: number; started: boolean };
+    private readback?: { buffer: GPUBuffer; generationId: number; started: boolean };
     private parameterBuffer: GPUBuffer;
     attractorBuffer: GPUBuffer;
     lightningPipeline: GPUComputePipeline;
@@ -314,7 +301,7 @@ export class LightningGeneration {
         renderer.device.queue.writeBuffer(
           this.lightningStateBuffer,
           0,
-          this.initialState()
+          new Uint32Array(resultBytes / Uint32Array.BYTES_PER_ELEMENT)
         );
 
         this.lightningBindGroup = renderer.device.createBindGroup({
@@ -374,18 +361,11 @@ export class LightningGeneration {
         return data;
     }
 
-    private initialState() {
-        // nodeCount, primary status, endpoint distance, maximum depth, branch counts and failures
-        const data = new ArrayBuffer(resultBytes);
-        new Uint32Array(data)[0] = 1;
-        new Float32Array(data)[2] = this.endpointDistance();
-        return data;
-    }
-
     // called when we reset the sim with the new bolt params
     regenerate(params: LightningParameters) {
-        this.generatedThunderSound = undefined;
         this.uploadParameters(params);
+        this.generatedThunderSound = undefined;
+        this.readbackFailed = false;
         renderer.device.queue.writeBuffer(this.lightningBoltPointBuffer, 0, new Uint8Array(16 + maxNodes * 16));
         const attractors = generateAttractors(this.pointTuple(this.startPoint), this.pointTuple(this.endPoint), 2048, 2.0, params.seed);
         attractors.push({ position: this.pointTuple(this.endPoint), active: true });
@@ -394,15 +374,11 @@ export class LightningGeneration {
         renderer.device.queue.writeBuffer(this.lightningNodeBuffer, 0, this.initialNode());
         renderer.device.queue.writeBuffer(this.channelBuffer, 0, new Uint8Array(totalChannels * 64));
         renderer.device.queue.writeBuffer(this.lightningRevealBuffer, 0, new Float32Array(4));
-        renderer.device.queue.writeBuffer(this.lightningStateBuffer, 0, this.initialState());
+        renderer.device.queue.writeBuffer(this.lightningStateBuffer, 0, new Uint32Array(resultBytes / Uint32Array.BYTES_PER_ELEMENT));
         this.generationId++;
         this.needsGeneration = true;
         this.revealDepth = 0;
         this.revealElapsed = 0;
-        Object.assign(this.debugInfo, {
-            status: 'Waiting to generate', nodeCount: 1, endpointDistance: this.endpointDistance(), generationMs: 0,
-            secondaryCount: 0, tertiaryCount: 0, failedBranches: 0,
-        });
     }
 
     destroy() {
@@ -423,8 +399,6 @@ export class LightningGeneration {
             return false;
         }
         this.needsGeneration = false;
-        this.debugInfo.status = 'Generating';
-        const startTime = performance.now();
         // Preparation and growth are separate, so another scheduler can interleave them later.
         this.encodePass(encoder, this.lightningPipeline, Math.ceil((maxNodes - 1) / stepsPerDispatch));
         this.encodePass(encoder, this.branchPipelines.prepareSecondary, 1);
@@ -445,11 +419,11 @@ export class LightningGeneration {
         encoder.copyBufferToBuffer(this.lightningStateBuffer, 0, buffer, 0, resultBytes);
         encoder.copyBufferToBuffer(this.lightningBoltPointBuffer, 0, buffer, resultBytes,
             this.lightningBoltPointBuffer.size);
-        this.readback = { buffer, generationId: this.generationId, startTime, started: false };
+        this.readback = { buffer, generationId: this.generationId, started: false };
         return true;
     }
 
-    encodeCloudSummary(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, outputBindings: GPUBindGroupEntry[]) {
+    encodeCloudSummary(encoder: GPUCommandEncoder, pipeline: GPUComputePipeline, outputBindings: GPUBindGroupEntry[], querySet : GPUQuerySet) {
         const bindGroup = renderer.device.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
             entries: [
@@ -460,7 +434,13 @@ export class LightningGeneration {
                 ...outputBindings,
             ],
         });
-        const pass = encoder.beginComputePass();
+        const pass = encoder.beginComputePass(
+            {timestampWrites: {
+                querySet: querySet,
+                beginningOfPassWriteIndex: 2,
+                endOfPassWriteIndex: 3
+            }}
+        );
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, bindGroup);
         pass.dispatchWorkgroups(1);
@@ -495,26 +475,11 @@ export class LightningGeneration {
                 return;
             }
             const data = readback.buffer.getMappedRange();
-            const integers = new Uint32Array(data);
-            const values = new Float32Array(data);
-            const status = integers[1];
-            this.maximumDepth = integers[3];
-            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes, 
-                // this.reveal.appearAt,
-                this.thunderTiming.duration, this.maximumDepth);
-            Object.assign(this.debugInfo, {
-                nodeCount: integers[0],
-                status: status === 1 ? 'Endpoint reached' : status === 2 ? 'Node capacity reached' : 'Generation stopped',
-                endpointDistance: values[2],
-                secondaryCount: integers[4],
-                tertiaryCount: integers[5],
-                failedBranches: integers[6],
-                // Includes queue/readback latency, rather than GPU-only execution time.
-                generationMs: performance.now() - readback.startTime,
-            });
+            this.maximumDepth = new Uint32Array(data)[1];
+            this.generatedThunderSound = ThunderSound.fromPointBuffer(data, resultBytes);
         } catch (error) {
             if (readback.generationId === this.generationId) {
-                this.debugInfo.status = 'Generation readback failed';
+                this.readbackFailed = true;
                 console.error('Lightning generation result could not be read', error);
             }
         } finally {
@@ -526,17 +491,15 @@ export class LightningGeneration {
         }
     }
 
+    get generationFinished() {
+        return this.revealReady || this.readbackFailed;
+    }
+
     get revealReady() {
-        return !this.needsGeneration && this.debugInfo.status !== 'Generating' &&
-            this.debugInfo.status !== 'Generation readback failed';
+        return this.generatedThunderSound !== undefined;
     }
 
     updateReveal(deltaTime: number, duration: number, revealTime?: number, brightness = 1) {
-        const appearAt = this.reveal.appearAt;
-        if (appearAt !== this.thunderTiming.appearAt || duration !== this.thunderTiming.duration) {
-            this.thunderTiming = { appearAt, duration };
-            this.generatedThunderSound?.updateTimes(appearAt, duration, this.maximumDepth);
-        }
         if (!this.revealReady) {
             return;
         }
@@ -617,7 +580,7 @@ export class LightningSceneBuffers {
     }
 
     update(encoder: GPUCommandEncoder, bolts: readonly LightningGeneration[], deltaTime: number,
-        playbackTime: number, timing: Stage['lightningTiming']) {
+        playbackTime: number, timing: Stage['lightningTiming'], querySet: GPUQuerySet) {
         const { revealDuration: duration, disappearAfter, stayVisible } = timing;
         const device = this.device;
         const buffers = this.getBuffers(bolts.length);
@@ -644,7 +607,7 @@ export class LightningSceneBuffers {
                             buffer: buffers.boltList } },
                     { binding: 8, resource: { buffer: buffers.slotParameters, offset, size: boltRecordBytes } },
                     { binding: 9, resource: { buffer: buffers.timing } },
-                ]);
+                ], querySet);
             };
 
             const generated = bolt.compute(encoder, summarize);

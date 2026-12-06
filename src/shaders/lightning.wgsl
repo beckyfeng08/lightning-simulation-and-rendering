@@ -11,14 +11,10 @@ struct LightningNode {
 };
 
 struct LightningState {
-    nodeCount: u32,
-    status: u32,
-    endpointDistance: f32,
+    complete: u32,
     maximumDepth: u32,
     secondaryCount: u32,
     tertiaryCount: u32,
-    failedBranches: u32,
-    padding: u32,
 };
 
 struct LightningChannel {
@@ -415,20 +411,14 @@ fn growTertiary(@builtin(global_invocation_id) id: vec3u) {
 }
 
 fn summarizeBolt() {
-    state.nodeCount = 0u;
     state.maximumDepth = 0u;
-    state.failedBranches = 0u;
     for (var index = 0u; index < arrayLength(&channels); index++) {
         let channel = channels[index];
         if (channel.status == 0u) {
             continue;
         }
-        state.nodeCount += channel.nodeCount;
         let lastNode = channel.nodeStart + channel.nodeCount - 1u;
         state.maximumDepth = max(state.maximumDepth, nodes[lastNode].depth);
-        if (index != 0u && channel.status != REACHED) {
-            state.failedBranches++;
-        }
     }
     let primary = channels[0];
 
@@ -436,13 +426,7 @@ fn summarizeBolt() {
         boltPoints.points[index] = nodes[primary.nodeStart + index].position;
     }
     boltPoints.count = primary.nodeCount;
-    state.endpointDistance = length(primary.endpoint.xyz - nodes[primary.nodeCount - 1u].position.xyz);
-    state.status = 3u;
-    if (primary.status == REACHED) {
-        state.status = 1u;
-    } else if (primary.status == CAPACITY_REACHED) {
-        state.status = 2u;
-    }
+    state.complete = 1u;
 }
 
 @compute @workgroup_size(1)

@@ -1,11 +1,16 @@
 import * as renderer from '../renderer';
 import * as shaders from '../shaders/shaders';
 import { Stage } from '../stage/stage';
-import type { SharedLightningBuffers } from '../lightning/lightning_generation';
+import type { LightningGeneration, SharedLightningBuffers } from '../lightning/lightning_generation';
 import { LightningDrawing } from './lightning_renderer';
 import { BoltGizmos } from './bolt_gizmos';
 import { LightningBloom } from './lightning_bloom';
 import {createPane} from '../renderer';
+import { vec3, type Vec3 } from 'wgpu-matrix';
+import { ThunderSoundSolver2D } from '../sound/thunder_sound_solver_2d';
+import { SIM_TO_METERS } from '../sound/units';
+import { audioContext, resumeAudio } from '../sound/sound';
+import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime, getTimeResult_twoGPUTimes} from '../utils/util'
 
 
 export class cloudRenderer extends renderer.Renderer {
@@ -36,6 +41,15 @@ export class cloudRenderer extends renderer.Renderer {
     lightningList: SharedLightningBuffers;
     lightningDrawing: LightningDrawing;
 
+    params = {
+                landRenderTime: 0.0,landRenderAvg: 0.0, landRenderNumPasses: 0,
+                cloudRenderTime: 0.0,cloudRenderAvg: 0.0, cloudRenderNumPasses: 0,
+                lightningBloomRenderTime: 0.0, lightningBloomRenderAvg: 0.0, lightningBloomRenderNumPasses: 0,
+                lightningRenderTime: 0.0,lightningRenderAvg: 0.0, lightningRenderNumPasses: 0,
+                lightningEncodeCloudTime: 0.0,lightningEncodeCloudAvg: 0.0, lightningEncodeCloudNumPasses: 0,
+                fdtd2ComputeTime: 0.0, fdtd2ComputeAvg: 0.0, fdtd2ComputeNumPasses: 0, fdtd2ComputeTotalTime: 0,
+            };
+
     pipeline: GPURenderPipeline;
     landPipeline: GPURenderPipeline;
 
@@ -43,52 +57,83 @@ export class cloudRenderer extends renderer.Renderer {
 
     editing: boolean;
     waitingForBolts: boolean;
+    readonly ready: Promise<void>;
     boltGizmos?: BoltGizmos;
+    private readonly playedThunder = new Set<LightningGeneration>();
+    private readonly activeThunder = new Set<AudioBufferSourceNode>();
 
     constructor(
         stage: Stage,
-        onNavigate: () => void,
-        options: { mode: 'editing' } | { mode: 'animation'; waitForBolts: boolean },
-        private settings: { cloudDensity: number; bloomStrength: number },
+        mode: 'editing' | 'animation',
+        private settings: { cloudDensity: number; cloudSeed: number; bloomStrength: number },
+        onProgress?: (completed: number, status: string) => void,
     ) {
-        super(stage, settings.cloudDensity);
+        super(stage, settings.cloudDensity, settings.cloudSeed);
         // needed to add this here so we can access the global time clock in stage
         this.stage = stage;
-        const editing = options.mode === 'editing';
+        const editing = mode === 'editing';
         this.editing = editing;
-        this.waitingForBolts = options.mode === 'animation' && options.waitForBolts;
+        this.waitingForBolts = !editing;
         this.usesLightGrid = !editing;
-
-        // button for switching modes will change later
-        this.pane = createPane(editing ? 'Editing' : 'Animation');
-        this.pane.addButton({ title: editing ? 'Animate' : 'Back to editing' }).on('click', () => {
-            if (editing) {
-                for (const bolt of stage.lightningBolts) {
-                    try {
-                        bolt.regenerate(bolt.params);
-                    } catch (error) {
-                        bolt.debugInfo.status = error instanceof Error ? error.message : 'Invalid lightning settings';
-                        return;
-                    }
-                }
-            }
-            onNavigate();
-        });
-        this.pane.addInput(settings, 'cloudDensity', {label: 'Cloud Density', min: 0, max: 1});
-        this.pane.addButton({title: 'Regenerate Clouds'}).on('click', () => this.cloud_precomputation.onFrame(this.prevTime, settings.cloudDensity));
 
         this.lightningDrawing = new LightningDrawing(stage, stage.lightningBolts[0]);
         this.bloom = new LightningBloom(renderer.device, renderer.canvasFormat, true);
-        // ui for lightning
-        const lightningControls = this.pane.addFolder({title: 'Lightning Bolt'});
-        lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
-        this.lightningDrawing.addControls(lightningControls, true, !editing);
+
+        this.pane = createPane('Scene editor');
+        const profileData = this.pane.addFolder({title: 'Profiling Information [unit: ms]', expanded: !editing});
+        profileData.addMonitor(this.cloud_precomputation.params, 'cloudComputeTime', {readonly: true, label: 'Cloud Compute'});
+
+        profileData.addMonitor(this.land.params, 'landComputeTime', {readonly: true, label: 'Land Compute'});
+
+        // commenting this out to make space on the profile tab (also this is pretty much constant)
+        // profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, label: 'Lightning Rendering'});
+        // profileData.addMonitor(this.params, 'lightningRenderTime', {readonly: true, view: 'graph', min: 0, max: +0.5, label: ''});
+        profileData.addMonitor(this.params, 'lightningRenderAvg', {readonly: true, label: 'Lightning Rendering Avg'});
+
+        profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, label: 'Land Rendering'});
+        profileData.addMonitor(this.params, 'landRenderTime', {readonly: true, view: 'graph', min: 0, max: +2, label: ''});
+        profileData.addMonitor(this.params, 'landRenderAvg', {readonly: true, label: 'Land Rendering Avg'});
+
+        profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, label: 'Cloud Rendering'});
+        profileData.addMonitor(this.params, 'cloudRenderTime', {readonly: true, view: 'graph', min: 0, max: +100, label: ''});
+        profileData.addMonitor(this.params, 'cloudRenderAvg', {readonly: true, label: 'Cloud Rendering Avg'});
+
+        profileData.addMonitor(this.params, 'lightningBloomRenderTime', {readonly: true, label: 'Lightning Bloom'});
+        profileData.addMonitor(this.params, 'lightningBloomRenderTime', {readonly: true, view: 'graph', min: 0, max: +1, label: ''});
+        profileData.addMonitor(this.params, 'lightningBloomRenderAvg', {readonly: true, label: 'Lightning Bloom Avg'});
+
+
+        if (!editing) {
+            profileData.addMonitor(this.params, 'lightningEncodeCloudAvg', {readonly: true, label: 'Lightning Encode Cloud'});
+
+            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeTime', {readonly: true, label: 'Light Grid Compute'});
+            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeTime', {readonly: true, view: 'graph', min: 0, max: +50, label: ''});
+            profileData.addMonitor(this.lightGrid_precomputation.params, 'lightComputeAvg', {readonly: true, label: 'Light Grid Compute Avg'});
+
+            profileData.addMonitor(this.params, 'fdtd2ComputeAvg', {readonly: true, label: 'FDTD 2D Compute Pass Avg'});
+            profileData.addMonitor(this.params, 'fdtd2ComputeTotalTime', {readonly: true, label: 'FDTD 2D Compute Total'});
+        }
+        
         if (editing) {
+            this.ready = Promise.resolve();
+            const cloudControls = this.pane.addFolder({ title: 'Clouds' });
+            cloudControls.addInput(settings, 'cloudDensity', { label: 'Cloud density', min: 0, max: 1 });
+            cloudControls.addButton({ title: 'Regenerate clouds' }).on('click', () => {
+                settings.cloudSeed = this.prevTime;
+                this.cloud_precomputation.computeClouds(settings.cloudSeed, settings.cloudDensity);
+            });
+            const lightningControls = this.pane.addFolder({ title: 'Lightning' });
+            lightningControls.addInput(settings, 'bloomStrength', { label: 'Bloom strength', min: 0, max: 5, step: 0.1 });
+            this.lightningDrawing.addControls(lightningControls, true, false);
             //adding bolt gizmos for just editing
             this.boltGizmos = new BoltGizmos(renderer.device, renderer.canvasFormat, renderer.canvas,
                 this.camera, () => this.pane?.refresh(), bolt => {
                     if (stage.lightningBolts.includes(bolt)) this.lightningDrawing.regenerateBolt(bolt);
                 });
+
+        } else {
+            const listener = vec3.mulScalar(this.camera.cameraPos, SIM_TO_METERS);
+            this.ready = this.prepareThunder(listener, onProgress);
         }
 
         // LIGHTNING TEXTURE SETUP
@@ -333,9 +378,14 @@ export class cloudRenderer extends renderer.Renderer {
                     visibility: GPUShaderStage.VERTEX,
                     buffer: { type: "uniform" }
                 },
-                { // cloud texture set
+                { // land texture set
                     binding: 1,
-                    visibility: GPUShaderStage.VERTEX,
+                    visibility: GPUShaderStage.VERTEX || GPUShaderStage.FRAGMENT,
+                    buffer: { type: "read-only-storage" }
+                },
+                { // cloud texture set
+                    binding: 2,
+                    visibility: GPUShaderStage.FRAGMENT,
                     buffer: { type: "read-only-storage" }
                 }
             ]
@@ -352,6 +402,10 @@ export class cloudRenderer extends renderer.Renderer {
                 {
                     binding: 1,
                     resource: { buffer: this.land.landTextureStorageBuffer }
+                },
+                {
+                    binding: 2,
+                    resource: { buffer: this.cloud_precomputation.cloudTextureStorageBuffer }
                 }
             ]
         });
@@ -399,7 +453,25 @@ export class cloudRenderer extends renderer.Renderer {
     // draw is called in renderer.ts, is overriden depending on which renderer is toggled
     override draw() {
 
+        const querySetLightningRender = makeQuerySet(renderer.device, 4);
+        const resolveBufferLightningRender = makeResolveBuffer(renderer.device, 4);
+        const resultBufferLightningRender = makeResultBuffer(renderer.device, 4);
+
+        const querySetLandRender = makeQuerySet(renderer.device);
+        const resolveBufferLandRender = makeResolveBuffer(renderer.device);
+        const resultBufferLandRender = makeResultBuffer(renderer.device);
+
+        const querySetCloudRender = makeQuerySet(renderer.device, 4);
+        const resolveBufferCloudRender = makeResolveBuffer(renderer.device, 4);
+        const resultBufferCloudRender = makeResultBuffer(renderer.device, 4);
+
         const encoderLightning = renderer.device.createCommandEncoder();
+        if (this.waitingForBolts) {
+            for (const bolt of this.stage.lightningBolts) bolt.compute(encoderLightning);
+            renderer.device.queue.submit([encoderLightning.finish()]);
+            for (const bolt of this.stage.lightningBolts) bolt.afterSubmit();
+            return;
+        }
 
         // Lightning Pass
         const renderPassDescriptorLightning: GPURenderPassDescriptor = {
@@ -411,15 +483,14 @@ export class cloudRenderer extends renderer.Renderer {
                 storeOp: 'store',
                 },
             ],
+            timestampWrites: {
+                querySet: querySetLightningRender,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
+            }
         };
 
-        //adding in timing
-        if (this.waitingForBolts && this.stage.lightningBolts.every(bolt =>
-            bolt.revealReady || bolt.debugInfo.status === 'Generation readback failed')) {
-            this.waitingForBolts = false;
-        }
-        // Generate and read back pending bolts before the playback timeline begins.
-        const playbackTime = this.waitingForBolts ? -1 : this.stage.lightningPlaybackTime;
+        const playbackTime = this.stage.lightningPlaybackTime;
         let buffers = this.lightningList;
         if (this.editing) {
             const duration = this.stage.lightningTiming.revealDuration;
@@ -428,7 +499,7 @@ export class cloudRenderer extends renderer.Renderer {
                 bolt.updateReveal(this.dt, duration, duration);
             }
         } else {
-            buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming);
+            buffers = this.stage.lightningSceneBuffers.update(encoderLightning, this.stage.lightningBolts, this.dt, playbackTime, this.stage.lightningTiming, querySetLightningRender);
         }
         // if we add more bolts, the buffer sizes change so we need to reallocate.
         if (this.lightningList !== buffers) {
@@ -473,8 +544,21 @@ export class cloudRenderer extends renderer.Renderer {
         this.lightningDrawing.render(renderPassLightning, this.editing ? undefined : playbackTime);
 
         renderPassLightning.end();
-
+        resolveTiming(encoderLightning, querySetLightningRender, resolveBufferLightningRender, resultBufferLightningRender);
         renderer.device.queue.submit([encoderLightning.finish()]); // tell it to render on screen
+        getTimeResult_twoGPUTimes(resultBufferLightningRender).then(bothGpuTimes => {
+            this.params.lightningRenderTime = convertNanoSecondsToMilliseconds(bothGpuTimes[0].valueOf());
+            if(bothGpuTimes[0].valueOf() > 0) {
+                this.params.lightningRenderAvg = getAverageTime(this.params.lightningRenderAvg, this.params.lightningRenderNumPasses, bothGpuTimes[0].valueOf());
+                this.params.lightningRenderNumPasses = this.params.lightningRenderNumPasses + 1;
+            }
+            this.params.lightningEncodeCloudTime = convertNanoSecondsToMilliseconds(bothGpuTimes[1].valueOf());
+            if(bothGpuTimes[1].valueOf() > 0) {
+                this.params.lightningEncodeCloudAvg = getAverageTime(this.params.lightningEncodeCloudAvg, this.params.lightningEncodeCloudNumPasses, bothGpuTimes[1].valueOf());
+                this.params.lightningEncodeCloudNumPasses = this.params.lightningEncodeCloudNumPasses + 1;
+            }
+        })
+        
         //again over all active bolts
         for (const bolt of this.stage.lightningBolts)
             bolt.afterSubmit();
@@ -505,6 +589,11 @@ export class cloudRenderer extends renderer.Renderer {
                 depthClearValue: 1.0,
                 depthLoadOp: "clear",
                 depthStoreOp: "store"
+            },
+            timestampWrites: {
+                querySet: querySetLandRender,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
             }
         };
         const landRenderPass  = landEncoder.beginRenderPass(landRenderPassDescriptor);
@@ -515,9 +604,16 @@ export class cloudRenderer extends renderer.Renderer {
         landRenderPass.draw(48000, 1, 0, 0); // num vertices of the triangle, other data. Will change depending on the data u pass in
 
         landRenderPass.end();
-
+        resolveTiming(landEncoder, querySetLandRender, resolveBufferLandRender, resultBufferLandRender);
         renderer.device.queue.submit([landEncoder.finish()]); // tell it to render on screen
-        
+        getTimeResult(resultBufferLandRender).then(gpuTime => {
+            this.params.landRenderTime = convertNanoSecondsToMilliseconds(gpuTime.valueOf());
+            if(gpuTime.valueOf() > 0) {
+                this.params.landRenderAvg = getAverageTime(this.params.landRenderAvg, this.params.landRenderNumPasses, gpuTime.valueOf());
+                this.params.landRenderNumPasses = this.params.landRenderNumPasses + 1;
+            }
+        })
+
         // Combine pass (including clouds)
         const encoder = renderer.device.createCommandEncoder();
         const canvasTextureView = renderer.context.getCurrentTexture().createView();
@@ -539,6 +635,11 @@ export class cloudRenderer extends renderer.Renderer {
                     storeOp: 'store' 
                 },
             ],
+            timestampWrites: {
+                querySet: querySetCloudRender,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
+            }
         };
 
         const renderPass  = encoder.beginRenderPass(renderPassDescriptor);
@@ -551,18 +652,112 @@ export class cloudRenderer extends renderer.Renderer {
 
         renderPass.end();
         // we bloom after the cloud pass and add it back to our original img
-        this.bloom.render(encoder, canvasTextureView, this.settings.bloomStrength);
+        this.bloom.render(encoder, canvasTextureView, this.settings.bloomStrength, querySetCloudRender);
         this.boltGizmos?.draw(encoder, canvasTextureView, this.lightningDrawing.selectedBolt);
-
+        resolveTiming(encoder, querySetCloudRender, resolveBufferCloudRender, resultBufferCloudRender);
         renderer.device.queue.submit([encoder.finish()]); // tell it to render on screen
-        if (!this.editing && !this.waitingForBolts) {
+        getTimeResult_twoGPUTimes(resultBufferCloudRender).then(bothGpuTimes => {
+            this.params.cloudRenderTime = convertNanoSecondsToMilliseconds(bothGpuTimes[0].valueOf());
+            if(bothGpuTimes[0].valueOf() > 0) {
+                this.params.cloudRenderAvg = getAverageTime(this.params.cloudRenderAvg, this.params.cloudRenderNumPasses, bothGpuTimes[0].valueOf());
+                this.params.cloudRenderNumPasses = this.params.cloudRenderNumPasses + 1;
+            }
+            this.params.lightningBloomRenderTime = convertNanoSecondsToMilliseconds(bothGpuTimes[1].valueOf());
+            if(bothGpuTimes[1].valueOf() > 0) {
+                this.params.lightningBloomRenderAvg = getAverageTime(this.params.lightningBloomRenderAvg, this.params.lightningBloomRenderNumPasses, bothGpuTimes[1].valueOf());
+                this.params.lightningBloomRenderNumPasses = this.params.lightningBloomRenderNumPasses + 1;
+            }
+        })
+        if (!this.editing) {
+            this.playThunder(playbackTime);
             this.stage.lightningPlaybackTime += Math.max(0, this.dt) / 1000; //time update
         }
     }
 
+    replay() {
+        this.stopThunder();
+        this.stage.lightningPlaybackTime = 0;
+        this.prevTime = 0;
+        this.waitingForBolts = false;
+        void resumeAudio().catch(error => console.error('Could not enable thunder audio', error));
+    }
+
+    private playThunder(playbackTime: number) {
+        if (audioContext.state !== 'running') return;
+        for (const bolt of this.stage.lightningBolts) {
+            const buffer = this.stage.thunderRecordings.get(bolt);
+            if (!buffer || this.playedThunder.has(bolt) || playbackTime < bolt.reveal.appearAt) continue;
+
+            const source = audioContext.createBufferSource();
+            source.buffer = buffer;
+            source.connect(audioContext.destination);
+            source.onended = () => {
+                this.activeThunder.delete(source);
+                source.disconnect();
+            };
+            source.start();
+            this.activeThunder.add(source);
+            this.playedThunder.add(bolt);
+        }
+    }
+
+    private stopThunder() {
+        for (const source of this.activeThunder) source.stop();
+        this.activeThunder.clear();
+        this.playedThunder.clear();
+    }
+
+    private async prepareThunder(listener: Vec3, onProgress?: (completed: number, status: string) => void) {
+        const bolts = [...this.stage.lightningBolts];
+        this.stage.thunderRecordings.clear();
+
+        try {
+            await this.landReady;
+            let generated = 0;
+            onProgress?.(1, `Generating lightning (0 of ${bolts.length})`);
+            while (generated < bolts.length) {
+                const finished = bolts.filter(bolt => bolt.generationFinished).length;
+                if (finished !== generated) {
+                    generated = finished;
+                    onProgress?.(1 + generated, `Generating lightning (${generated} of ${bolts.length})`);
+                }
+                if (generated === bolts.length) break;
+                await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            }
+
+            onProgress?.(1 + generated, `Simulating thunder (0 of ${bolts.length})`);
+            for (const [index, bolt] of bolts.entries()) {
+
+                try {
+                    const thunder = bolt.thunderSound;
+                    const solver = new ThunderSoundSolver2D(listener, thunder, this.land, 0.3, 20_000);
+                    try {
+                        await solver.simulate(false);
+                        const buffer = solver.get_recording();
+                        this.stage.thunderRecordings.set(bolt, buffer);
+                        this.params.fdtd2ComputeAvg = solver.fdtd.params.fdtd2ComputeAvg;
+                        this.params.fdtd2ComputeTotalTime = solver.fdtd.params.fdtd2ComputeAvg * solver.fdtd.params.fdtd2ComputeNumPasses;
+                    } finally {
+                        solver.fdtd.destroy();
+                    }
+                } catch (error) {
+                    console.error(`Could not simulate thunder for bolt ${index + 1}`, error);
+                }
+                onProgress?.(1 + generated + index + 1, `Simulating thunder sound (${index + 1} of ${bolts.length})`);
+            }
+        } catch (error) {
+            console.error('Could not prepare thunder', error);
+        }
+    }
+
     override stop() {
+        this.stopThunder();
         super.stop();
         this.boltGizmos?.destroy();
         this.bloom.destroy();
+        this.lightningPositionTexture.destroy();
+        this.landPositionTexture.destroy();
+        this.landColorTexture.destroy();
+        this.landDepthTexture.destroy();
     }
 }

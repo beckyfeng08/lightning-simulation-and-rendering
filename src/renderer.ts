@@ -49,6 +49,7 @@ export async function initWebGPU() {
             maxStorageBuffersPerShaderStage: adapter.limits.maxStorageBuffersPerShaderStage,
             maxComputeInvocationsPerWorkgroup: adapter.limits.maxComputeInvocationsPerWorkgroup
         },
+        requiredFeatures: ['timestamp-query']
     }
     );
 
@@ -96,19 +97,22 @@ export abstract class Renderer {
     protected usesLightGrid = true;
     protected pane?: Pane;
 
+    //height info but make sure this completed before handing off to sound
+    protected readonly landReady: Promise<void>;
+
     protected prevTime: number = 0;
     protected dt:  number = 0;
     private frameRequestId: number;
 
-    constructor(stage: Stage, cloudDensity = 0.7) {
+    constructor(stage: Stage, cloudDensity = 0.7, cloudSeed = 0) {
         this.camera = stage.camera;
         this.cloud_precomputation = stage.cloud_precomputation;
         this.land = stage.land;
 
         this.frameRequestId = requestAnimationFrame((t) => this.onFrame(t));
-        this.land.calculateLandBuffer(0.0);
+        this.landReady = this.land.calculateLandBuffer(0.0);
         this.lightGrid_precomputation = stage.lightGrid_precomputation;
-        this.cloud_precomputation.onFrame(0.0, cloudDensity);
+        this.cloud_precomputation.computeClouds(cloudSeed, cloudDensity);
     }
 
     stop(): void {

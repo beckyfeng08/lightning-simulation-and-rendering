@@ -3,11 +3,18 @@ import { device, canvas } from "../renderer";
 
 import * as shaders from '../shaders/shaders';
 import { Camera } from "./camera";
+import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime} from '../utils/util'
 
 export class Land_Precomputation {
     private camera: Camera;
+    params = {
+                landComputeTime: 0.0,
+            };
 
     static readonly textureRowSize = 2000;
+
+    static readonly sceneUnitsPerTexel = 1.0;
+    static readonly heightScale = 1.0;
     
     public reflection: number = 0.5; // used for sound sim, R = 0.5 is soft ground
 
@@ -101,13 +108,41 @@ export class Land_Precomputation {
         device.queue.writeBuffer(this.landTextureStorageBuffer, 4, new Uint32Array([Land_Precomputation.textureRowSize]));
     }
 
-    async calculateLandBuffer(time: number) {
+    private pendingLand?: { time: number; ready: Promise<void> };
+
+    calculateLandBuffer(time: number): Promise<void> {
+        const pending = this.pendingLand;
+        if (pending) {
+            if (pending.time === time) return pending.ready;
+
+            const calculate = () => this.calculateLandBuffer(time);
+            return pending.ready.then(calculate, calculate);
+        }
+
+        const ready = this.generateLandBuffer(time).finally(() => {
+            this.pendingLand = undefined;
+        });
+        this.pendingLand = { time, ready };
+        return ready;
+    }
+
+    private async generateLandBuffer(time: number) {
         console.log("Running calculateLandBuffer");
+        const querySetLandCompute = makeQuerySet(device);
+        const resolveBufferLandCompute = makeResolveBuffer(device);
+        const resultBufferLandCompute = makeResultBuffer(device);
+
         device.queue.writeBuffer(this.timeUniformBuffer, 0, new Float32Array([time]));
 
         const encoder = device.createCommandEncoder();
 
-        const computePass = encoder.beginComputePass();
+        const computePass = encoder.beginComputePass(
+            {timestampWrites: {
+                querySet: querySetLandCompute,
+                beginningOfPassWriteIndex: 0,
+                endOfPassWriteIndex: 1
+            }}
+        );
         computePass.setPipeline(this.createLandTextureComputePipeline);
 
         computePass.setBindGroup(0, this.createLandTextureComputeBindGroup);
@@ -116,15 +151,19 @@ export class Land_Precomputation {
         computePass.dispatchWorkgroups(workgroupCount);
 
         computePass.end();
-
+        resolveTiming(encoder, querySetLandCompute, resolveBufferLandCompute, resultBufferLandCompute);
         encoder.copyBufferToBuffer(this.landTextureStorageBuffer, 16, this.landTextureStagingBuffer, 0, this.landTextureArray.byteLength);
 
         device.queue.submit([encoder.finish()]);
-
+        getTimeResult(resultBufferLandCompute).then(gpuTime => {
+            this.params.landComputeTime = convertNanoSecondsToMilliseconds(gpuTime.valueOf());
+        })
         // Save land buffer data to CPU
         await this.landTextureStagingBuffer.mapAsync(GPUMapMode.READ);
-        const tempLandTextArray = new Float32Array(this.landTextureStagingBuffer.getMappedRange());
-        this.landTextureArray = new Float32Array(tempLandTextArray);
-        this.landTextureStagingBuffer.unmap();
+        try {
+            this.landTextureArray = new Float32Array(new Float32Array(this.landTextureStagingBuffer.getMappedRange()));
+        } finally {
+            this.landTextureStagingBuffer.unmap();
+        }
     }
 }

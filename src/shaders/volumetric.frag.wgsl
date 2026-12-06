@@ -41,6 +41,11 @@ struct LightTextureSet {
     lightningTexture13: array<f32, 280*280*100>,
     lightningTexture14: array<f32, 280*280*100>,
     lightningTexture15: array<f32, 280*280*100>,
+    lightningTexture16: array<f32, 280*280*100>,
+    lightningTexture17: array<f32, 280*280*100>,
+    lightningTexture18: array<f32, 280*280*100>,
+    lightningTexture19: array<f32, 280*280*100>,
+    lightningTexture20: array<f32, 280*280*100>,
 }
 
 struct BoltOffset {
@@ -474,13 +479,7 @@ fn main(in: FragInput) -> Output {
   if (boltInFront && boltBrightness >= 1.0) {
     maxRayMarchDistance = min(lightningDist, maxRayMarchDistance);
   } else if (landPos.a > 0.0) {
-    let colorGradient = distance(lightPos, landPos.xyz)-25;
-      //objectColor = vec4f(landNorm.xyz, 1.0);
-      landColor = vec3f(0.1,0.3,0.3);
-      let lambertian = abs(dot(landNorm.xyz, normalize(lightPos-landPos.xyz)));
-      landColor = vec3f(0.3,0.3,0.3);
-      landColor = landColor * (lambertian*0.5 + .5);
-      //landColor = landNorm.xyz;
+      landColor = landNorm.xyz;
   }
 
   
@@ -718,9 +717,24 @@ fn main(in: FragInput) -> Output {
           else if(lightningGridIndex == 14){
             currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture15);
           }
+          else if(lightningGridIndex == 15) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture16);
+          }
+          else if(lightningGridIndex == 16) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture17);
+          }
+          else if(lightningGridIndex == 17) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture18);
+          }
+          else if(lightningGridIndex == 18) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture19);
+          }
+          else if(lightningGridIndex == 19) {
+            currPosSSContribution = trilinearInterpolatePosToLightTexture(currMarchPos, &lightGridTextureSet.lightningTexture20);
+          }
           txss = currPosSSContribution;
           // if more than 3 bolts are added, use regular ray marching
-          if(lightningGridIndex > 14) {
+          if(lightningGridIndex > 19) {
             for(var j = 0; j < 10; j++) {
               var shadowRayCloudSample = isInsideCloud(currMarchPos_ShadowRay);
               if (shadowRayCloudSample > 0.0) {
