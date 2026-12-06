@@ -743,7 +743,7 @@ export class cloudRenderer extends renderer.Renderer {
                     //if bolt has segments then combine it with the rest of them (we curr just store the first of the segments for strikes)
                     const thunder = bolt.segments ? this.combineThunder(bolt.segments) : bolt.thunderSound;
                     if (!thunder) throw new Error('Lightning path is unavailable');
-                    const solver = new ThunderSoundSolver2D(listener, thunder, this.land, 0.3, 20_000);
+                    const solver = new ThunderSoundSolver2D(listener, thunder, this.land, 0.15, 20_000);
                     try {
                         await solver.simulate(false);
                         const buffer = solver.get_recording();

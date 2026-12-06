@@ -17,6 +17,7 @@ export async function play(buffer: AudioBuffer, gain: number = 1)
     const src = audioContext.createBufferSource();
     src.buffer = buffer;
     const g = audioContext.createGain();
+    console.log(gain);
     g.gain.value = gain;
 
     src.connect(g);
