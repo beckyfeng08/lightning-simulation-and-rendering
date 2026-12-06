@@ -30,13 +30,13 @@ Copy and paste the local host link onto Google Chrome or a WebGPU compatible bro
 ## Contents
 1. Overview
 2. Implementation details
-  2.1 Lightning
-  2.2 Clouds
-  2.3 Sound
+  - 2.1 Lightning
+  - 2.2 Clouds
+  - 2.3 Sound
 3. Performance details
-  3.1 Lightning
-  3.2 Clouds
-  3.3 Sound
+  - 3.1 Lightning
+  - 3.2 Clouds
+  - 3.3 Sound
 4. References
 
 ## 1. Overview
