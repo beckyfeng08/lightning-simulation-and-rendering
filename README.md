@@ -217,10 +217,6 @@ The red line indicates our sample frequency (2404 Hz), the orange line indicates
 | Unfiltered audio | Low pass filtered |
 | --- | --- |
 | [Listen to audio](/images/README/unfiltered.wav) |[Listen to audio](/images/README/filtered.wav) |
-<audio controls>
-  <source src="/images/README/unfiltered.wav" type="audio/wav">
-  Your browser does not support the audio element.
-</audio>
 ## 4. Performance details
 
 ### 4.1 Lightning
