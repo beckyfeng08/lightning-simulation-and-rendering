@@ -1,7 +1,7 @@
 import { Vec3 } from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
-import fdtd_3d from "../shaders/sound/fdtd_3d.cs.wgsl?raw";
+import fdtd_3d from "../shaders/sound/fdtd_3d.cs.wgsl";
 
 export class FDTD_3D extends FDTD {
     // READ: WE ARE HIGHKEY NOT USING THIS ANYMORE AFTER EXPERIMENTING WHAT WAS FEASIBLE FOR OUR PROJECT SO THIS IS JUST A DUMP OF BLAH
@@ -112,11 +112,12 @@ export class FDTD_3D extends FDTD {
             usage: storagereadwrite
         });
 
-        device.queue.writeBuffer(
-            this.dev_solids,
-            0,
-            this.solid // TODO: cpu buffer, need to populate
-        )
+        // COMMENTING OUT TO RESOLVE BUILD ERRORS
+        // device.queue.writeBuffer(
+        //     this.dev_solids,
+        //     0,
+        //     this.solid // TODO: cpu buffer, need to populate
+        // )
 
         this.dev_step = device.createBuffer({
             label: "dev step",
@@ -142,7 +143,8 @@ export class FDTD_3D extends FDTD {
             size: pml.byteLength,
             usage: storagereadwrite
         });
-        device.queue.writeBuffer(this.dev_pml, 0, pml);
+        // COMMENTING OUT TO RESOLVE BUILD ERRORS
+        //device.queue.writeBuffer(this.dev_pml, 0, pml);
 
 
         // 2. initialize layouts

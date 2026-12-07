@@ -1,7 +1,7 @@
 import { Vec3, vec3, Vec2, vec2, Mat3Arg, mat3 } from "wgpu-matrix";
 import {FDTD} from "./fdtd"
 import {device} from "../renderer"
-import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl?raw";
+import fdtd_2d from "../shaders/sound/fdtd_2d.cs.wgsl";
 import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuerySet, makeResolveBuffer, makeResultBuffer, getAverageTime, getTimeResult_twoGPUTimes} from '../utils/util'
 
 export class FDTD_2D extends FDTD {
@@ -85,7 +85,7 @@ export class FDTD_2D extends FDTD {
         this.sources_floatcast = new Float32Array(this.sources);
         this.sources_intcast= new Int32Array(this.sources);
 
-        const pml = this.make_pml(padding);
+        const pml : Float32Array<ArrayBuffer> = new Float32Array(this.make_pml(padding));
 
 
         // 1. create buffers on the gpu

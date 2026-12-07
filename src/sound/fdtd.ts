@@ -12,7 +12,7 @@ export abstract class FDTD {
 
     // cpu Grids for simulating
     
-    protected solid: Float32Array; // solid field; 0 for air, 1 for medium, TODO: may need to blend between air and solid later on, also has dimx * dimy * dimz
+    protected solid: Float32Array<ArrayBuffer>; // solid field; 0 for air, 1 for medium, TODO: may need to blend between air and solid later on, also has dimx * dimy * dimz
 
     // TODO: Extra grids for PML
     

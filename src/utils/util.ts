@@ -27,8 +27,10 @@ throw new Error(msg);
 
 // call this directly after pass end() is called
 export async function resolveTiming(encoder : GPUCommandEncoder, querySet : GPUQuerySet, resolveBuffer : GPUBuffer, resultBuffer : GPUBuffer) {
+  if(resultBuffer.mapState === 'unmapped') {
     encoder.resolveQuerySet(querySet, 0, querySet.count, resolveBuffer, 0);
     encoder.copyBufferToBuffer(resolveBuffer, 0, resultBuffer, 0, resultBuffer.size);
+  }
 }
 // call this directly after submit() is called
 export async function getTimeResult(resultBuffer : GPUBuffer) {
