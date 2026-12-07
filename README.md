@@ -211,6 +211,9 @@ We captured 240 frames per run at 2560 x 1468 with thickness and bloom enabled i
 | 1 | 55.47 ms | 31.15 ms | 24.32 ms (44%) |
 | 2 | 76.45 ms | 31.13 ms | 45.32 ms (59%) |
 | 3 | 90.84 ms | 31.09 ms | 59.75 ms (66%) |
+
+### 4.2 Clouds
+
 #### Cloud Noise Volume Texture
 
 To improve the performance of our cloud rendering, we precompute the noise used for the cloud in a single compute shader and store the noise data in a voxel grid as a volume texture. This volume texture is then accessed during ray marching steps to determine if the current marching position is inside a cloud. This signficantly improves performance as it prevents the program from having to run the noise function at each ray march step. When this was first implemented in our cloud renderer, we saw a 6.45x improvement in FPS as shown in the table below.
@@ -239,9 +242,6 @@ We saw a large performance improvement from this approach, as shown in the graph
 |1|	26.4|	3.48|	115.15|
 |2|	33.28|	4.2|	162.49|
 |3|	36.16|	14.73|	175.28|
-
-
-### 4.2 Clouds
 
 ### 4.3 Sound
 
