@@ -91,7 +91,7 @@ The diagram shows how attractor points guide new branches and how the algorithm 
 
 #### Splitting the bolt path
 
-To give the editor more control over the path of a lightning bolt, we wanted a feature where the user could select a lighting bolt and split it up into smaller lighting bolts and the start and end points now act as contorl points to change the shape of the lighting bolt. To segment our main bolt, we measure the distance along its sampled primary channel and place three new endpoints at 25%, 50%, and 75% of that distance. We interpolate between adjacent samples at each split and regenerate four connected sections.
+To give the editor more control over the path of a lightning bolt, we wanted a feature where the user could select a lighting bolt and split it up into smaller lighting bolts and the start and end points now act as control points to change the shape of the lighting bolt. To segment our main bolt, we measure the distance along its sampled primary channel and place three new endpoints at 25%, 50%, and 75% of that distance. We interpolate between adjacent samples at each split and regenerate four connected sections.
 
 ![Splitting a lightning bolt into four connected sections in the editor](images/splittingexample.gif)
 
