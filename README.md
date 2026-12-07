@@ -8,7 +8,7 @@ TODO: put a gif or video the application
 ## Authors:
 - Rebecca Feng | [LinkedIn](https://www.linkedin.com/in/beckyfeng0803/) | [Website](https://beckyfeng08.github.io) | [Github](https://github.com/beckyfeng08)
 - Rose Kelly | [LinkedIn](https://www.linkedin.com/in/rose-kelly-b480b01a8/) | [Github](https://github.com/rosekelly6400)
-- Thomas Lee | LinkedIn | Website | Github
+- Thomas Lee | [LinkedIn](https://www.linkedin.com/in/thomas-lee-6353b5253/) | [Website](https://thomaslee03-github-io.vercel.app/) | [Github](https://github.com/Tomlee03bu)
 
 ### Tested on
 - Google Chrome Version 155.0.8059.80 (Official Build) (arm64) on Apple M4 Max
