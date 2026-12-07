@@ -736,9 +736,8 @@ export class cloudRenderer extends renderer.Renderer {
 
             // Use the first segment as the strike's playback anchor.
             const strikes = bolts.filter(bolt => !bolt.segments || bolt.segments[0] === bolt);
-            onProgress?.(1 + generated, `Simulating thunder (0 of ${strikes.length})`);
             for (const [index, bolt] of strikes.entries()) {
-
+                onProgress?.(1 + generated + index, `Simulating thunder sound (${index + 1} of ${strikes.length})`);
                 try {
                     //if bolt has segments then combine it with the rest of them (we curr just store the first of the segments for strikes)
                     const thunder = bolt.segments ? this.combineThunder(bolt.segments) : bolt.thunderSound;
@@ -756,7 +755,6 @@ export class cloudRenderer extends renderer.Renderer {
                 } catch (error) {
                     console.error(`Could not simulate thunder for bolt ${index + 1}`, error);
                 }
-                onProgress?.(1 + generated + index + 1, `Simulating thunder sound (${index + 1} of ${strikes.length})`);
             }
         } catch (error) {
             console.error('Could not prepare animation', error);

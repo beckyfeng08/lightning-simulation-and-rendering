@@ -40,9 +40,6 @@ class CameraUniforms {
     set cameraPos(vec: Float32Array) {
         this.floatView.set(vec, 64);
     }
-    set pixelSize(vec: Float32Array) {
-        this.floatView.set(vec, 68);
-    }
 }
 
 export class Camera {
@@ -162,12 +159,6 @@ export class Camera {
         const viewMat = mat4.lookAt(this.cameraPos, lookPos, [0, 1, 0]);
         const viewProjMat = mat4.mul(this.projMat, viewMat);
 
-        const yscaled = Math.tan(toRadians(fovYDegrees));
-        const xscaled = (yscaled * canvas.width) / canvas.height;
-        const fovx = (Math.atan(xscaled) * 180.0) / Math.PI;
-        let fov = vec2.create(fovx, fovYDegrees);
-        const pixelLength = vec2.create(2.0 * xscaled / canvas.width,
-            2.0 * yscaled / canvas.height);
 
         this.uniforms.viewProjMat = viewProjMat;
         this.uniforms.viewMat = viewMat;
@@ -180,7 +171,6 @@ export class Camera {
         this.uniforms.cameraRight = this.cameraRight;
         this.uniforms.cameraFront = this.cameraFront;
         this.uniforms.cameraPos = this.cameraPos;
-        this.uniforms.pixelSize = pixelLength;
         
         device.queue.writeBuffer(this.uniformsBuffer, 0, this.uniforms.buffer);
     }

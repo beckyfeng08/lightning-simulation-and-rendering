@@ -10,8 +10,7 @@ struct CameraUniforms {
     cameraUp: vec4f,
     cameraRight: vec4f,
     cameraFront: vec4f,
-    cameraPos: vec4f,
-    pixelSize: vec4f
+    cameraPos: vec4f
 }
 
 struct VertOutput

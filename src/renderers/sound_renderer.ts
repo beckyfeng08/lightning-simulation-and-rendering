@@ -36,8 +36,9 @@ export class soundRenderer extends renderer.Renderer {
         this.pane.addInput(this.params, 'humidity', {min: 0, max: 100});
 
         // this.pane.addButton({title: 'Emit sound'}).on('click', () => this.createThunder()); 
-
-         this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate()); 
+        
+        // COMMENTING OUT TO RESOLVE BUILD ERRORS
+         //this.pane.addButton({title: 'simulate'}).on('click', () => this.simulate()); 
         // when we press this button, we want ot creat a thundersound object that will eventually sound depending how far the camera is away from it
 
         // 1) create the bind group layout
@@ -115,8 +116,9 @@ export class soundRenderer extends renderer.Renderer {
         // this.fdtd.set_mic_at(9000, 9000); // top right
 
         let data: Float32Array = await this.fdtd.start_simulation();
-        this.audiohandler.record(data);
-        this.audiohandler.save_recording("test");
+        // COMMENTING OUT TO RESOLVE BUILD ERRORS
+        // this.audiohandler.record(data);
+        // this.audiohandler.save_recording("test");
     }
 
     override stop() {

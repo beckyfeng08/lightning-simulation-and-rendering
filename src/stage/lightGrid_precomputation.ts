@@ -10,8 +10,8 @@ export class LightGrid_Precomputation {
     private camera: Camera;
     private cloud_precomputation: Cloud_Precomputation;
 
-    static readonly textureRowSize = 280;
-    static readonly textureRowSizeY = 100; // y row length
+    static readonly textureRowSize = 300;
+    static readonly textureRowSizeY = 90; // y row length
     static readonly totalTextureElements = LightGrid_Precomputation.textureRowSize*LightGrid_Precomputation.textureRowSizeY*LightGrid_Precomputation.textureRowSize;
 
     params = {  
