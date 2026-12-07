@@ -140,7 +140,12 @@ After the loop finishes, copy back the recording back to the CPU for postprocess
 
 The compute pipeline execution specifically is in the start_simulation function in fdtd_2d.ts, and the entirety of fdtd_2d.cs.wgsl (WGSL compute shader)
 
-TODO: put in images for n = 1, n = 100, n = 1000
+| num iterations | 1 | 100 | 1000 |
+| --- | --- | --- | --- |
+| timestamp in simulation (ms)| 0.309 | 30.9 | 309 |
+| ![iteration1](images/README/thundersim1.png) | ![iteration1](images/README/thundersim100.png) | ![iteration1](images/README/thundersim1000.png) | 
+
+
 
 #### Pipeline to put Thunder onto FDTD Grid
 ---
