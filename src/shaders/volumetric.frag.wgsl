@@ -272,7 +272,7 @@ fn random1(p : f32) -> f32 {
 fn convertVec3ToCloudTexIndexOriginal(pos: vec3f) -> i32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*15.0;
+  var factoredPos = pos*12.0;
   return i32(floor(factoredPos.x+halfRow) + floor(factoredPos.y+halfRowY)*f32(cloudTextureSet.rowSize) + floor(factoredPos.z+halfRow)*f32(cloudTextureSet.rowSize*cloudTextureSet.rowSizeY));
 }
 
@@ -283,7 +283,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*15.0;
+  var factoredPos = pos*12.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -325,7 +325,7 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn trilinearInterpolatePosToLightTexture(pos: vec3f, lightText: ptr<storage, array<f32, 280*280*100>, read>) -> f32 {
   var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
   var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
-  var factoredPos = pos*15.0;
+  var factoredPos = pos*12.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -368,7 +368,7 @@ fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
     //let noiseVal = cloudTextureSet.cloudTexture[convertVec3ToCloudTexIndexOriginal(currPos)];
-    let maxY = 3.8;
+    let maxY = 4.0;
     let maxX = 13.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.4 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
