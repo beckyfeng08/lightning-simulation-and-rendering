@@ -19,15 +19,15 @@ TODO: put a gif or video the application
    - 2.1 [Requirements](#21-requirements)
    - 2.2 [How to run](#22-how-to-run)
    - 2.3 [How to use](#23-how-to-use)
-3. [Implementation details](#2-implementation-details)
-   - 3.1 [Lightning](#21-lightning)
-   - 3.2 [Clouds](#22-clouds)
-   - 3.3 [Sound](#23-sound)
-4. [Performance details](#3-performance-details)
-   - 4.1 [Lightning](#31-lightning)
-   - 4.2 [Clouds](#32-clouds)
-   - 4.3 [Sound](#33-sound)
-5. [References](#4-references)
+3. [Implementation details](#3-implementation-details)
+   - 3.1 [Lightning](#31-lightning)
+   - 3.2 [Clouds](#32-clouds)
+   - 3.3 [Sound](#33-sound)
+4. [Performance details](#4-performance-details)
+   - 4.1 [Lightning](#41-lightning)
+   - 4.2 [Clouds](#42-clouds)
+   - 4.3 [Sound](#43-sound)
+5. [References](#5-references)
 
 ## 1. Overview
 TODO: put a description of our project here.
@@ -140,10 +140,12 @@ After the loop finishes, copy back the recording back to the CPU for postprocess
 
 The compute pipeline execution specifically is in the start_simulation function in fdtd_2d.ts, and the entirety of fdtd_2d.cs.wgsl (WGSL compute shader)
 
+Here is a depiction of the FDTD 2D grid in action:
+
 | num iterations | 1 | 100 | 1000 |
 | --- | --- | --- | --- |
 | timestamp in simulation (ms)| 0.309 | 30.9 | 309 |
-| ![iteration1](images/README/thundersim1.png) | ![iteration1](images/README/thundersim100.png) | ![iteration1](images/README/thundersim1000.png) | 
+| Pressures grid in simulation|![iteration1](images/README/thundersim1.png) | ![iteration1](images/README/thundersim100.png) | ![iteration1](images/README/thundersim1000.png) | 
 
 
 
@@ -212,7 +214,7 @@ Our sample frequency is $f = 1 / dt$. Due to the Nyquist limit, only the frequen
 Here is a spectrum of our exported .wav file, before the low pass filter. Our sample frequency is 2404 Hz. Any frequencies beyond that you see in the power spectrum is due to spectral leakage.
 
 ![power psectrum](/images/README/power.png)
-The red line indicates our sample frequency (2404 Hz), the orange line indicates the Nyquist limit frequency (1202 Hz), and teh green line indicates our cutoff frequency (601 Hz). Anything above 601 Hz is attenuated, and we keep signals from 0 to 601 Hz in the final recording. Feel free to listen and compare below:
+The red line indicates our sample frequency (2404 Hz), the orange line indicates the Nyquist limit frequency (1202 Hz), and the green line indicates our cutoff frequency (601 Hz). Anything above 601 Hz is attenuated, and we keep signals from 0 to 601 Hz in the final recording. Feel free to listen and compare below:
 
 | Unfiltered audio | Low pass filtered |
 | --- | --- |
@@ -225,6 +227,37 @@ The red line indicates our sample frequency (2404 Hz), the orange line indicates
 ### 4.2 Clouds
 
 ### 4.3 Sound
+
+All performance metrics will be performed with respect to the GPU.
+
+#### Requesting minimum device limits
+The WebGPU default device limits were overall too small to simulate sound sound - mostly, we needed a larger storage buffer size and invocations per workgroup. Thus, we increased it such that our max storage buffer size is 2048 MiB, and 1024 max invocations per work group. Across all of the comptuers tested, this allows us to use up to 134,217,728 cells (however, in below sections, we are able to test on a 4096 MiB max buffer size computer).
+
+#### 2D vs 3D performance
+---
+We compared the performance between a 2D and 3D FDTD grid for a single iteration, averaged over 1000 iterations. Both solvers simulate over 261,000,000 cells. Recoridng and injecting sound into the grid had negligible performance impact, so we highlight the time it takes to compute the pressures and velocities.
+
+![fdtd performance breakdown](images/README/fdtd_breakdown.png)
+
+A 2D grid, despite having the same number of cells to simulate, seems to perform 1.6 times faster.
+
+#### Justification for using a 2D FDTD over 3D 
+---
+Although performance is one thing, our justification for why we decided to use a 2D grid over a 3D one is largely due to the distance that our computers can feasibly simulate over. When determining whether we wanted to move forth with a 2D vs a 3D grid, we decided on a 2D grid, trading off for quality of the final simulated sound due to the extra dimension in 3D giving better resolution. Since thunder is expected to be simulated over long distances - around the order of hundreds of meters in our simulation, we needed to make sure that as many cells goes into capturing the distance from the camera to the bolt. 
+
+Given a 0.2 meter cell and 10,000 iterations, this would provide up to 601 Hz signal after the low pass filter, and 4 seconds worth of simulation in a 2D grid, whereas in a 3D grid, we would yield only 3.4 seconds of simulation, and give us up to 736 Hz after the filtering. A 2D grid, utilizing the maximum amount of cells, can allow for a grid with dimensions 3km by 3km. Whereas for a 3D grid, can only give us 119 by 119 by 119 meters - not feasible for lightning, which stretches up to 5km long (for purposes of our simulation, we shorten our lightning to 500m - 1km).
+
+ However, using the maximum amount of cells for our simulation makes it way too slow to compute out the sound in a reasonable amount of time, making it all the better to use a 2D grid. 
+
+#### How performance scales with # of cells in grid
+---
+These performance metrics are taken with respect to a 2D FDTD grid.
+![cellsvtime](images/README/cellsvfdtd.png)
+
+As expected, as the number of cells increases in our grid, the time to complete an iteration increase linearly, since we are only able to dispatch a total of 1024 threads at a time. However, when the number of cells were smaller, around the same order of magnitude as the nubmer of threads, the time to simulate each iteration plateaued out:
+![cellsvtime](images/README/cellsvfdtd2.png)
+
+
 
 ## 5. References
 
