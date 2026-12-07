@@ -140,6 +140,8 @@ After the loop finishes, copy back the recording back to the CPU for postprocess
 
 The compute pipeline execution specifically is in the start_simulation function in fdtd_2d.ts, and the entirety of fdtd_2d.cs.wgsl (WGSL compute shader)
 
+TODO: put in images for n = 1, n = 100, n = 1000
+
 #### Pipeline to put Thunder onto FDTD Grid
 ---
 Relevant code:
@@ -163,7 +165,7 @@ When buffering the ThunderSound data into the GPU, we are only given a set of po
 There are two pressure profiles implemented. One is an N shaped profile for the acoustic pressure described in the Lightning: Physics and Effects textbook, and the other that uses a Gaussian kernel for procedural testing purposes, shown below:
 
 ![gaussian](/images/README/gaussianprofile.png)
-The white refers to the pressures injected along the bolt, visualized at timestep 1. The red dot is our microphone/camera
+The white refers to the magnitude of pressures injected along the bolt, visualized at timestep 1. The red dot is our microphone/camera
 
 ![gaussian](/images/README/physicalprofile.png)
 The pressure appear like this for the N shaped profile.
@@ -172,17 +174,44 @@ Here's what the two sound like in comparison:
 
 | Gaussian | N-shaped |
 | --- | --- |
-| <audio controls>
-  <source src="/images/README/gaussian.wav" type="audio/wav">
-  Your browser does not support the audio element.
-</audio> |  <audio controls> <source src="/images/README/physical.wav" type="audio/wav">
-  Your browser does not support the audio element.
-</audio>  |
+| [Listen to audio](/images/README/gaussian.wav) |[Listen to audio](/images/README/physical.wav) |
+
+#### Details regarding the N-shaped pressure profile:
+A lot of the values regarding the N shaped profile are hardcoded based on the values stated in Chapter 11 of Lightning: Physics and Effects and largely follows Few's theory for acoustic thunder. In addition, the pressures injected into our simulation are purely the acoustic pressures, and not the thermodynamically driven pressures (that contribute to the shockwave going at ultrasonic speeds. no we do not simulate that).
+
+Here is a screenshot of the N shaped pressure profile from Chapter 11 of Lightning: Physics and Effects page 380:
+
+![nshape from textbook](/images/README/nshape.png)
 
 
+We will defer the reader to Chapter 11 of Lightning: Physics and Effects for more details regarding the justificaion of the N shaped pressure profile, and how to derive those values. For here, we will just state out the variables used to create the N shape profile from the 2D FDTD compute shader, their values, and a short description.
+
+- Relaxation radius (R0)
+  - thermodynamic expansion is done within this radius. For the purposes of our simulation, this is the point where we begin our acoustic wave.
+  - According to the book, R0 is typically between 0.55 to 1.8 meters. For the purposes of resolution, we set R0 to 1.8 meters
+- Overall wave length (nwav_len)
+  - the overall length of the profile. Set to 2.6R0 by the analysis of Few and computed by [Brode 1956 ](https://www.rand.org/content/dam/rand/pubs/research_memoranda/2009/RM1825.pdf)
+- Shock cells (SHOCK_CELLS)
+  -  shock front is smoothed over this many cells to limit ringing in final signal
+- trough (trough_t)
+  - used to procedurally generate the N shape signal. Determines how much dip vs spike (shock) there is in the N wave profile
+  - Set to 0.44
+- negative ratio (neg_ratio)
+  - determines how deep the trough is. 
+  - Set to 0.55
 
 #### Post-processing
 ---
+Our sample frequency is $f = 1 / dt$. Due to the Nyquist limit, only the frequencies $< f / 2$ are reliable and unaliased. After analyzing the power spectrum and from listening to the audio, we decided it was better to keep the frequencies $<f / 4$. We therefore apply a low pass filter to keep frequencies from 0 to f / 4.
+
+Here is a spectrum of our exported .wav file, before the low pass filter. Our sample frequency is 2404 Hz. Any frequencies beyond that you see in the power spectrum is due to spectral leakage.
+
+![power psectrum](/images/README/power.png)
+The red line indicates our sample frequency (2404 Hz), the orange line indicates the Nyquist limit frequency (1202 Hz), and teh green line indicates our cutoff frequency (601 Hz). Anything above 601 Hz is attenuated, and we keep signals from 0 to 601 Hz in the final recording. Feel free to listen and compare below:
+
+| Unfiltered audio | Low pass filtered |
+| --- | --- |
+| [Listen to audio](/images/README/unfiltered.wav) |[Listen to audio](/images/README/filtered.wav) |
 
 ## 4. Performance details
 
