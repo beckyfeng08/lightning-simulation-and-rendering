@@ -1,7 +1,7 @@
 # Lightning Simulation and Rendering
 #### Dec 2026
 
-TODO: [link to simulation](https://rosekelly6400.github.io/lightning-simulation-and-rendering/)
+[Link to Live Demo](https://rosekelly6400.github.io/lightning-simulation-and-rendering/)
 
 TODO: put a gif or video the application
 
