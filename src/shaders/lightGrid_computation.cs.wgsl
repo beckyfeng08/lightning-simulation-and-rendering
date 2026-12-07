@@ -75,7 +75,7 @@ fn convertVec3ToCloudTexIndex(pos: vec3f) -> i32 {
 fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
   var halfRow = 0.5*f32(cloudTextureSet.rowSize);
   var halfRowY = 0.5*f32(cloudTextureSet.rowSizeY);
-  var factoredPos = pos*15.0;
+  var factoredPos = pos*12.0;
   var flooredPos = vec3(floor(factoredPos.x+halfRow), floor(factoredPos.y+halfRowY), floor(factoredPos.z+halfRow));
 
   // Prevent Tiling
@@ -117,7 +117,7 @@ fn trilinearInterpolatePosToTexture(pos: vec3f) -> f32 {
 fn isInsideCloud(currPos: vec3f) -> f32 {
     let index = convertVec3ToCloudTexIndex(currPos);
     let noiseVal = trilinearInterpolatePosToTexture(currPos);
-    let maxY = 3.8;
+    let maxY = 4.0;
     let maxX = 13.0;
     let noiseLimitAugmentY = 0.4 * (abs(currPos.y)/maxY)*(abs(currPos.y)/maxY);
     let noiseLimitAugmentX = 0.3 * (abs(currPos.x)/maxX)*(abs(currPos.x)/maxX);
@@ -154,7 +154,7 @@ fn main(@builtin(global_invocation_id) globalIdx: vec3u) {
     var halfRow = 0.5*f32(lightGridTextureSet.rowSize);
     var halfRowY = 0.5*f32(lightGridTextureSet.rowSizeY);
     var possibleNegativePos = vec3(position.x - halfRow, position.y - halfRowY, position.z - halfRow);
-    var unfactoredPos = possibleNegativePos / 15.0;
+    var unfactoredPos = possibleNegativePos / 12.0;
 
 
     // BELOW VARS NEED TO MATCH  VOLUMETRIC EXACTLY

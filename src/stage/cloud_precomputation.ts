@@ -7,8 +7,8 @@ import {resolveTiming, getTimeResult, convertNanoSecondsToMilliseconds, makeQuer
 
 export class Cloud_Precomputation {
     private camera: Camera;
-    static readonly textureRowSize = 280; // x and z row length
-    static readonly textureRowSizeY = 100; // y row length
+    static readonly textureRowSize = 300; // x and z row length
+    static readonly textureRowSizeY = 90; // y row length
     static readonly totalTextureElements = Cloud_Precomputation.textureRowSize*Cloud_Precomputation.textureRowSizeY*Cloud_Precomputation.textureRowSize;
 
     params = {
