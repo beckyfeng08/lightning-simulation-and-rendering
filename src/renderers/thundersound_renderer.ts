@@ -177,7 +177,7 @@ export class sound2Renderer extends renderer.Renderer {
             renderer.device.queue.writeBuffer(
                 this.dev_pressureBuffer,
                 0,
-                this.solver.fdtd.pressurebuffer  
+                new Float32Array(this.solver.fdtd.pressurebuffer)  
             );
 
             const encoder = renderer.device.createCommandEncoder();
