@@ -70,7 +70,7 @@ The app opens in the scene editor. On the right hand side you can access various
 
 You can either choose **Animate** to play the scene with the sound or **Animate without sound** to visualize how the animation will look. Use **Replay** to restart playback.
 
-[https://github.com/user-attachments/assets/1569b49e-00cf-48b4-8289-3a6e3f73c032]
+https://github.com/user-attachments/assets/1569b49e-00cf-48b4-8289-3a6e3f73c032
 
 ## 3. Implementation details
 
